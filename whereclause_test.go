@@ -330,3 +330,28 @@ func TestWhereClauseCopyGetFlavor(t *testing.T) {
 	flavor := wcCopy.Flavor()
 	a.Equal(PostgreSQL, flavor)
 }
+
+func TestCopyWhereClauseIndependentAppends(t *testing.T) {
+	cond := NewCond()
+	original := NewWhereClause()
+	for i := 0; i < 3; i++ {
+		original.AddWhereExpr(cond.Args, cond.Equal("id", i))
+	}
+	copied := CopyWhereClause(original)
+	copied.AddWhereExpr(cond.Args, cond.Equal("role", "admin"))
+	original.AddWhereExpr(cond.Args, cond.Equal("active", true))
+	query, args := copied.BuildWithFlavor(MySQL)
+	if query != "WHERE id = ? AND id = ? AND id = ? AND role = ?" {
+		t.Errorf("copied query = %q", query)
+	}
+	if fmt.Sprint(args) != "[0 1 2 admin]" {
+		t.Errorf("copied args = %v", args)
+	}
+	query, args = original.BuildWithFlavor(MySQL)
+	if query != "WHERE id = ? AND id = ? AND id = ? AND active = ?" {
+		t.Errorf("original query = %q", query)
+	}
+	if fmt.Sprint(args) != "[0 1 2 true]" {
+		t.Errorf("original args = %v", args)
+	}
+}

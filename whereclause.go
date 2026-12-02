@@ -24,7 +24,10 @@ func NewWhereClause() *WhereClause {
 // CopyWhereClause creates a copy of the whereClause.
 func CopyWhereClause(whereClause *WhereClause) *WhereClause {
 	clauses := make([]clause, len(whereClause.clauses))
-	copy(clauses, whereClause.clauses)
+	for i, clause := range whereClause.clauses {
+		clauses[i] = clause
+		clauses[i].andExprs = append([]string(nil), clause.andExprs...)
+	}
 
 	return &WhereClause{
 		flavor:  whereClause.flavor,
