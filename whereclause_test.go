@@ -322,17 +322,6 @@ func TestWhereClauseGetFlavor(t *testing.T) {
 	a.Equal(PostgreSQL, flavor)
 }
 
-func TestWhereClauseCopyGetFlavor(t *testing.T) {
-	a := assert.New(t)
-
-	wc := NewWhereClause()
-	wc.SetFlavor(PostgreSQL)
-
-	wcCopy := CopyWhereClause(wc)
-	flavor := wcCopy.Flavor()
-	a.Equal(PostgreSQL, flavor)
-}
-
 func TestWhereClauseCondReusesNamedArguments(t *testing.T) {
 	for _, referenced := range []bool{true, false} {
 		t.Run(fmt.Sprintf("referenced=%v", referenced), func(t *testing.T) {
@@ -355,4 +344,15 @@ func TestWhereClauseCondReusesNamedArguments(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestWhereClauseCopyGetFlavor(t *testing.T) {
+	a := assert.New(t)
+
+	wc := NewWhereClause()
+	wc.SetFlavor(PostgreSQL)
+
+	wcCopy := CopyWhereClause(wc)
+	flavor := wcCopy.Flavor()
+	a.Equal(PostgreSQL, flavor)
 }
