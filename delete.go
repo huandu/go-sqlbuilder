@@ -261,6 +261,16 @@ func (db *DeleteBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{
 	}
 
 	tableNames := db.TableNames()
+	usingTables := db.usingTables
+	if flavor == PostgreSQL {
+		tableNames = db.tables
+		if db.cteBuilder != nil {
+			cteNames := db.cteBuilder.tableNamesForFrom()
+			if len(cteNames) > 0 {
+				usingTables = append(cteNames, usingTables...)
+			}
+		}
+	}
 
 	if len(tableNames) > 0 {
 		buf.WriteLeadingString("DELETE FROM ")
@@ -278,9 +288,9 @@ func (db *DeleteBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{
 		db.injection.WriteTo(buf, deleteMarkerAfterReturning)
 	}
 
-	if len(db.usingTables) > 0 {
+	if len(usingTables) > 0 {
 		buf.WriteLeadingString("USING ")
-		buf.WriteStrings(db.usingTables, ", ")
+		buf.WriteStrings(usingTables, ", ")
 	}
 
 	db.injection.WriteTo(buf, deleteMarkerAfterUsing)

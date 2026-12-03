@@ -191,7 +191,7 @@ func TestDeleteBuilderReturning(t *testing.T) {
 	db7.Returning("id", "deleted_at")
 
 	sql, _ = db7.BuildWithFlavor(PostgreSQL)
-	a.Equal("WITH temp_user AS (SELECT id FROM inactive_users) DELETE FROM user, temp_user WHERE user.id IN (SELECT id FROM temp_user) RETURNING id, deleted_at", sql)
+	a.Equal("WITH temp_user AS (SELECT id FROM inactive_users) DELETE FROM user USING temp_user WHERE user.id IN (SELECT id FROM temp_user) RETURNING id, deleted_at", sql)
 }
 
 func ExampleDeleteBuilder_Using() {
