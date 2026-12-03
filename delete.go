@@ -275,7 +275,7 @@ func (db *DeleteBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{
 			buf.WriteStringsPrefixed("DELETED.", db.returning, ", ")
 		}
 
-		db.injection.WriteTo(buf, insertMarkerAfterReturning)
+		db.injection.WriteTo(buf, deleteMarkerAfterReturning)
 	}
 
 	if len(db.usingTables) > 0 {
