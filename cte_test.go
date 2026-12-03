@@ -245,29 +245,20 @@ func TestCTEBuilderClone(t *testing.T) {
 }
 
 func TestCTEDeletePostgreSQLUsing(t *testing.T) {
+	a := assert.New(t)
 	cteQuery := Select("user_id").From("cheaters")
 	cteQuery.Where(cteQuery.Equal("confirmed", true))
 	builder := With(CTETable("bad_users", "user_id").As(cteQuery)).DeleteFrom("awards")
 	builder.Where("awards.user_id = bad_users.user_id")
 	prefix := "WITH bad_users (user_id) AS (SELECT user_id FROM cheaters WHERE confirmed = $1) "
 	sql, args := builder.BuildWithFlavor(PostgreSQL)
-	want := prefix + "DELETE FROM awards USING bad_users WHERE awards.user_id = bad_users.user_id"
-	if sql != want {
-		t.Errorf("SQL = %q, want %q", sql, want)
-	}
-	if fmt.Sprint(args) != "[true]" {
-		t.Errorf("args = %v", args)
-	}
+	a.Equal(prefix+"DELETE FROM awards USING bad_users WHERE awards.user_id = bad_users.user_id", sql)
+	a.Equal([]interface{}{true}, args)
 
 	builder.Using("audit_rules").SQL("/* using hook */")
 	for i := 0; i < 2; i++ {
 		sql, _ = builder.BuildWithFlavor(PostgreSQL)
-		want = prefix + "DELETE FROM awards USING bad_users, audit_rules /* using hook */ WHERE awards.user_id = bad_users.user_id"
-		if sql != want {
-			t.Errorf("build %d SQL = %q, want %q", i, sql, want)
-		}
+		a.Equal(prefix+"DELETE FROM awards USING bad_users, audit_rules /* using hook */ WHERE awards.user_id = bad_users.user_id", sql)
 	}
-	if fmt.Sprint(builder.usingTables) != "[audit_rules]" {
-		t.Errorf("builder USING mutated: %v", builder.usingTables)
-	}
+	a.Equal([]string{"audit_rules"}, builder.usingTables)
 }

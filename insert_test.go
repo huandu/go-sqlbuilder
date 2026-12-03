@@ -348,18 +348,13 @@ func TestInsertBuilderBuildWithDifferentFlavor(t *testing.T) {
 		{"MySQL unchanged", MySQL, MySQL, "INSERT INTO t (id) VALUES (?), (?)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			a := assert.New(t)
 			ib := tc.stored.NewInsertBuilder()
 			ib.InsertInto("t").Cols("id").Values(1).Values(2)
 			sql, args := ib.BuildWithFlavor(tc.build)
-			if sql != tc.want {
-				t.Errorf("SQL = %q, want %q", sql, tc.want)
-			}
-			if fmt.Sprint(args) != "[1 2]" {
-				t.Errorf("args = %v", args)
-			}
-			if ib.Flavor() != tc.stored {
-				t.Errorf("stored flavor changed")
-			}
+			a.Equal(tc.want, sql)
+			a.Equal([]interface{}{1, 2}, args)
+			a.Equal(tc.stored, ib.Flavor())
 		})
 	}
 }

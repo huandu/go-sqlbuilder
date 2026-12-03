@@ -273,15 +273,11 @@ func TestDeleteBuilderClone(t *testing.T) {
 }
 
 func TestDeleteBuilderSQLAfterSQLServerOutput(t *testing.T) {
+	a := assert.New(t)
 	db := SQLServer.NewDeleteBuilder()
 	db.DeleteFrom("users").Returning("id").SQL("INTO deleted_users")
 	db.Where(db.Equal("inactive", true))
 	query, args := db.Build()
-	want := "DELETE FROM users OUTPUT DELETED.id INTO deleted_users WHERE inactive = @p1"
-	if query != want {
-		t.Errorf("query = %q, want %q", query, want)
-	}
-	if fmt.Sprint(args) != "[true]" {
-		t.Errorf("args = %v", args)
-	}
+	a.Equal("DELETE FROM users OUTPUT DELETED.id INTO deleted_users WHERE inactive = @p1", query)
+	a.Equal([]interface{}{true}, args)
 }

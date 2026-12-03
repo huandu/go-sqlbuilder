@@ -6,7 +6,6 @@ package sqlbuilder
 import (
 	"database/sql"
 	"fmt"
-	"reflect"
 	"testing"
 
 	"github.com/huandu/go-assert"
@@ -325,6 +324,7 @@ func TestWhereClauseGetFlavor(t *testing.T) {
 func TestWhereClauseCondReusesNamedArguments(t *testing.T) {
 	for _, referenced := range []bool{true, false} {
 		t.Run(fmt.Sprintf("referenced=%v", referenced), func(t *testing.T) {
+			a := assert.New(t)
 			cond := NewCond()
 			first := cond.Var(sql.Named("name", "Alice"))
 			second := cond.Var(sql.Named("name", "ignored"))
@@ -335,13 +335,8 @@ func TestWhereClauseCondReusesNamedArguments(t *testing.T) {
 				wc.AddWhereExpr(cond.Args, "owner = @name AND editor = @name")
 			}
 			query, args := wc.BuildWithFlavor(SQLServer)
-			if query != "WHERE owner = @name AND editor = @name" {
-				t.Errorf("query = %q", query)
-			}
-			want := []interface{}{sql.Named("name", "Alice")}
-			if !reflect.DeepEqual(args, want) {
-				t.Errorf("args = %#v, want %#v", args, want)
-			}
+			a.Equal("WHERE owner = @name AND editor = @name", query)
+			a.Equal([]interface{}{sql.Named("name", "Alice")}, args)
 		})
 	}
 }
@@ -358,6 +353,7 @@ func TestWhereClauseCopyGetFlavor(t *testing.T) {
 }
 
 func TestCopyWhereClauseIndependentAppends(t *testing.T) {
+	a := assert.New(t)
 	cond := NewCond()
 	original := NewWhereClause()
 	for i := 0; i < 3; i++ {
@@ -367,17 +363,10 @@ func TestCopyWhereClauseIndependentAppends(t *testing.T) {
 	copied.AddWhereExpr(cond.Args, cond.Equal("role", "admin"))
 	original.AddWhereExpr(cond.Args, cond.Equal("active", true))
 	query, args := copied.BuildWithFlavor(MySQL)
-	if query != "WHERE id = ? AND id = ? AND id = ? AND role = ?" {
-		t.Errorf("copied query = %q", query)
-	}
-	if fmt.Sprint(args) != "[0 1 2 admin]" {
-		t.Errorf("copied args = %v", args)
-	}
+	a.Equal("WHERE id = ? AND id = ? AND id = ? AND role = ?", query)
+	a.Equal([]interface{}{0, 1, 2, "admin"}, args)
+
 	query, args = original.BuildWithFlavor(MySQL)
-	if query != "WHERE id = ? AND id = ? AND id = ? AND active = ?" {
-		t.Errorf("original query = %q", query)
-	}
-	if fmt.Sprint(args) != "[0 1 2 true]" {
-		t.Errorf("original args = %v", args)
-	}
+	a.Equal("WHERE id = ? AND id = ? AND id = ? AND active = ?", query)
+	a.Equal([]interface{}{0, 1, 2, true}, args)
 }
