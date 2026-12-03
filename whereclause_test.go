@@ -4,7 +4,9 @@
 package sqlbuilder
 
 import (
+	"database/sql"
 	"fmt"
+	"reflect"
 	"testing"
 
 	"github.com/huandu/go-assert"
@@ -329,4 +331,28 @@ func TestWhereClauseCopyGetFlavor(t *testing.T) {
 	wcCopy := CopyWhereClause(wc)
 	flavor := wcCopy.Flavor()
 	a.Equal(PostgreSQL, flavor)
+}
+
+func TestWhereClauseCondReusesNamedArguments(t *testing.T) {
+	for _, referenced := range []bool{true, false} {
+		t.Run(fmt.Sprintf("referenced=%v", referenced), func(t *testing.T) {
+			cond := NewCond()
+			first := cond.Var(sql.Named("name", "Alice"))
+			second := cond.Var(sql.Named("name", "ignored"))
+			wc := NewWhereClause()
+			if referenced {
+				wc.AddWhereExpr(cond.Args, "owner = "+first, "editor = "+second)
+			} else {
+				wc.AddWhereExpr(cond.Args, "owner = @name AND editor = @name")
+			}
+			query, args := wc.BuildWithFlavor(SQLServer)
+			if query != "WHERE owner = @name AND editor = @name" {
+				t.Errorf("query = %q", query)
+			}
+			want := []interface{}{sql.Named("name", "Alice")}
+			if !reflect.DeepEqual(args, want) {
+				t.Errorf("args = %#v, want %#v", args, want)
+			}
+		})
+	}
 }
