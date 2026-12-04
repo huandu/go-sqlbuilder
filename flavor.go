@@ -83,30 +83,7 @@ func (f Flavor) String() string {
 // If there are some args missing in sql, e.g. the number of placeholders are larger than len(args),
 // returns ErrMissingArgs error.
 func (f Flavor) Interpolate(sql string, args []interface{}) (string, error) {
-	switch f {
-	case MySQL:
-		return mysqlInterpolate(sql, args...)
-	case PostgreSQL:
-		return postgresqlInterpolate(sql, args...)
-	case SQLite:
-		return sqliteInterpolate(sql, args...)
-	case SQLServer:
-		return sqlserverInterpolate(sql, args...)
-	case CQL:
-		return cqlInterpolate(sql, args...)
-	case ClickHouse:
-		return clickhouseInterpolate(sql, args...)
-	case Presto:
-		return prestoInterpolate(sql, args...)
-	case Oracle:
-		return oracleInterpolate(sql, args...)
-	case Informix:
-		return informixInterpolate(sql, args...)
-	case Doris:
-		return dorisInterpolate(sql, args...)
-	}
-
-	return "", ErrInterpolateNotImplemented
+	return interpolateSQL(sql, args, f)
 }
 
 // NewCreateTableBuilder creates a new CREATE TABLE builder with flavor.
