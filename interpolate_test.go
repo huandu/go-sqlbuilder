@@ -631,3 +631,84 @@ func TestInterpolateMillisecondRound(t *testing.T) {
 		}
 	}
 }
+
+func TestInterpolateSkipsComments(t *testing.T) {
+	cases := []struct {
+		flavor   Flavor
+		sql      string
+		args     []interface{}
+		expected string
+	}{
+		{MySQL, "SELECT * FROM t -- don't\nWHERE id = ?", []interface{}{1}, "SELECT * FROM t -- don't\nWHERE id = 1"},
+		{MySQL, "SELECT * FROM t # don't\nWHERE id = ?", []interface{}{1}, "SELECT * FROM t # don't\nWHERE id = 1"},
+		{Doris, "SELECT * FROM t # don't\nWHERE id = ?", []interface{}{1}, "SELECT * FROM t # don't\nWHERE id = 1"},
+		{SQLite, "SELECT * FROM t -- don't\nWHERE id = ?", []interface{}{1}, "SELECT * FROM t -- don't\nWHERE id = 1"},
+		{ClickHouse, "SELECT * FROM t /* don't */ WHERE id = ?", []interface{}{1}, "SELECT * FROM t /* don't */ WHERE id = 1"},
+		{ClickHouse, "SELECT ? # don't ?\n, ?", []interface{}{1, 2}, "SELECT 1 # don't ?\n, 2"},
+		{ClickHouse, "SELECT 1--?\n, ?", []interface{}{2}, "SELECT 1--?\n, 2"},
+		{ClickHouse, "SELECT ? // don't ?\n, ?", []interface{}{1, 2}, "SELECT 1 // don't ?\n, 2"},
+		{PostgreSQL, "SELECT * FROM t -- don't\nWHERE id = $1", []interface{}{1}, "SELECT * FROM t -- don't\nWHERE id = 1"},
+		{SQLServer, "SELECT * FROM t /* don't */ WHERE id = @p1", []interface{}{1}, "SELECT * FROM t /* don't */ WHERE id = 1"},
+		{Oracle, "SELECT * FROM t -- don't\nWHERE id = :1", []interface{}{1}, "SELECT * FROM t -- don't\nWHERE id = 1"},
+		{CQL, "SELECT ? // don't ?\n, ?", []interface{}{1, 2}, "SELECT 1 // don't ?\n, 2"},
+		{CQL, "SELECT ? -- don't ?\r, ?", []interface{}{1, 2}, "SELECT 1 -- don't ?\r, 2"},
+		{Informix, "SELECT ? { don't ? }, ?", []interface{}{1, 2}, "SELECT 1 { don't ? }, 2"},
+
+		{MySQL, "SELECT ? /* why? */, ? -- or?", []interface{}{1, 2}, "SELECT 1 /* why? */, 2 -- or?"},
+		{SQLite, "SELECT ? /* why? */, ?", []interface{}{1, 2}, "SELECT 1 /* why? */, 2"},
+		{PostgreSQL, "SELECT $1 /* $2 */, $2 -- $3", []interface{}{1, 2}, "SELECT 1 /* $2 */, 2 -- $3"},
+		{SQLServer, "SELECT @p1 -- @p3\n, @p2", []interface{}{1, 2}, "SELECT 1 -- @p3\n, 2"},
+		{Oracle, "SELECT :1 /* :3 */, :2", []interface{}{1, 2}, "SELECT 1 /* :3 */, 2"},
+		{MySQL, "SELECT ? /* unterminated ?", []interface{}{1}, "SELECT 1 /* unterminated ?"},
+
+		// Comment markers are ordinary text inside quotes.
+		{MySQL, "SELECT '--?' AS a, '/*?' AS b, ?", []interface{}{1}, "SELECT '--?' AS a, '/*?' AS b, 1"},
+		{MySQL, "SELECT ? -- it's ?\n, ?", []interface{}{1, 2}, "SELECT 1 -- it's ?\n, 2"},
+
+		// MySQL and Doris execute the content of /*! ... */; it is not a comment.
+		{MySQL, "SELECT /*!40101 ? */, ?", []interface{}{1, 2}, "SELECT /*!40101 1 */, 2"},
+		{MySQL, "SELECT /*+ ? */ ?", []interface{}{1}, "SELECT /*+ ? */ 1"},
+
+		// MySQL requires whitespace/control after --; PostgreSQL and ClickHouse do not.
+		{MySQL, "SELECT 1--?", []interface{}{1}, "SELECT 1--1"},
+		{PostgreSQL, "SELECT 1--?", []interface{}{1}, "SELECT 1--?"},
+		{ClickHouse, "SELECT 1--?", []interface{}{1}, "SELECT 1--?"},
+
+		// # has different rules between MySQL/Doris and ClickHouse.
+		{PostgreSQL, "SELECT 5 # $1, 4 / $2, '--', $3", []interface{}{1, 2, 3}, "SELECT 5 # 1, 4 / 2, '--', 3"},
+		{SQLite, "SELECT '#', ? # ?", []interface{}{1, 2}, "SELECT '#', 1 # 2"},
+
+		// PostgreSQL, SQL Server and ClickHouse support nested block comments.
+		{PostgreSQL, "SELECT $1 /* outer /* inner $2 */ still $3 */ , $4", []interface{}{1, 2, 3, 4}, "SELECT 1 /* outer /* inner $2 */ still $3 */ , 4"},
+		{SQLServer, "SELECT @p1 /* outer /* inner @p2 */ still @p3 */ , @p4", []interface{}{1, 2, 3, 4}, "SELECT 1 /* outer /* inner @p2 */ still @p3 */ , 4"},
+		{ClickHouse, "SELECT ? /* outer /* inner ? */ still ? */ , ?", []interface{}{1, 2}, "SELECT 1 /* outer /* inner ? */ still ? */ , 2"},
+
+		// Other opaque regions must suppress placeholders too.
+		{PostgreSQL, "SELECT $tag$-- $1 /*?*/$tag$, $2", []interface{}{1, 2}, "SELECT $tag$-- $1 /*?*/$tag$, 2"},
+		{Oracle, "SELECT q'[:1 -- ?]', :2", []interface{}{1, 2}, "SELECT q'[:1 -- ?]', 2"},
+		{Oracle, "SELECT q'§:1§', :2", []interface{}{1, 2}, "SELECT q'§:1§', 2"},
+		{Oracle, "SELECT q'", nil, "SELECT q'"},
+		{Oracle, "SELECT q'[", nil, "SELECT q'["},
+		{SQLServer, "SELECT [a@p1], @p2", []interface{}{1, 2}, "SELECT [a@p1], 2"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.flavor.String()+" "+tc.sql, func(t *testing.T) {
+			query, err := tc.flavor.Interpolate(tc.sql, tc.args)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if query != tc.expected {
+				t.Fatalf("unexpected query: got %q, want %q", query, tc.expected)
+			}
+		})
+	}
+}
+
+func TestInterpolateExecutableCommentMissingArgs(t *testing.T) {
+	_, err := MySQL.Interpolate("SELECT /*! ? */, ?", []interface{}{1})
+	if !errors.Is(err, ErrInterpolateMissingArgs) {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
