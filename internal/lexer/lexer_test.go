@@ -61,10 +61,30 @@ var (
 		BackslashEscape:       true,
 		BacktickIdent:         true,
 	}
-	sqliteDialect = Dialect{Placeholder: QuestionMark, BacktickIdent: true}
-	pgDialect     = Dialect{Placeholder: DollarNumber, BlockCommentNested: true, PGStyle: true}
-	ssDialect     = Dialect{Placeholder: AtNumber, BlockCommentNested: true, BracketIdent: true}
-	oracleDialect = Dialect{Placeholder: ColonNumber, OracleAltQuote: true}
+	sqliteDialect     = Dialect{Placeholder: QuestionMark, BacktickIdent: true}
+	pgDialect         = Dialect{Placeholder: DollarNumber, BlockCommentNested: true, PGStyle: true}
+	ssDialect         = Dialect{Placeholder: AtNumber, BlockCommentNested: true, BracketIdent: true}
+	oracleDialect     = Dialect{Placeholder: ColonNumber, OracleAltQuote: true}
+	clickhouseDialect = Dialect{
+		Placeholder:           QuestionMark,
+		HashComment:           true,
+		HashCommentNeedsSpace: true,
+		SlashSlashComment:     true,
+		BlockCommentNested:    true,
+		BackslashEscape:       true,
+		BacktickIdent:         true,
+	}
+	cqlDialect = Dialect{
+		Placeholder:         QuestionMark,
+		SlashSlashComment:   true,
+		LineCommentEndsOnCR: true,
+		BacktickIdent:       true,
+	}
+	informixDialect = Dialect{
+		Placeholder:   QuestionMark,
+		BraceComment:  true,
+		BacktickIdent: true,
+	}
 )
 
 func TestMySQLTokens(t *testing.T) {
@@ -303,6 +323,64 @@ func TestSQLServerQuotedIdentifiers(t *testing.T) {
 	})
 }
 
+func TestClickHouseCommentTokens(t *testing.T) {
+	checkTokens(t, "SELECT ? -- don't ?\n, ? /* outer /* inner ? */ still ? */, ? // slash?\n, ?", clickhouseDialect, []wantToken{
+		{Text, "SELECT "},
+		{Placeholder, "?"},
+		{Text, " "},
+		{Comment, "-- don't ?"},
+		{Text, "\n, "},
+		{Placeholder, "?"},
+		{Text, " "},
+		{Comment, "/* outer /* inner ? */ still ? */"},
+		{Text, ", "},
+		{Placeholder, "?"},
+		{Text, " "},
+		{Comment, "// slash?"},
+		{Text, "\n, "},
+		{Placeholder, "?"},
+	})
+
+	checkTokens(t, "SELECT # h?\n?, #! shebang?\n#h? ?", clickhouseDialect, []wantToken{
+		{Text, "SELECT "},
+		{Comment, "# h?"},
+		{Text, "\n"},
+		{Placeholder, "?"},
+		{Text, ", "},
+		{Comment, "#! shebang?"},
+		{Text, "\n#h"},
+		{Placeholder, "?"},
+		{Text, " "},
+		{Placeholder, "?"},
+	})
+}
+
+func TestCQLCommentTokens(t *testing.T) {
+	checkTokens(t, "SELECT ? // don't ?\n, ? -- don't ?\r, ?", cqlDialect, []wantToken{
+		{Text, "SELECT "},
+		{Placeholder, "?"},
+		{Text, " "},
+		{Comment, "// don't ?"},
+		{Text, "\n, "},
+		{Placeholder, "?"},
+		{Text, " "},
+		{Comment, "-- don't ?"},
+		{Text, "\r, "},
+		{Placeholder, "?"},
+	})
+}
+
+func TestInformixCommentTokens(t *testing.T) {
+	checkTokens(t, "SELECT ? { don't ? }, ?", informixDialect, []wantToken{
+		{Text, "SELECT "},
+		{Placeholder, "?"},
+		{Text, " "},
+		{Comment, "{ don't ? }"},
+		{Text, ", "},
+		{Placeholder, "?"},
+	})
+}
+
 func TestOracleQuotedStrings(t *testing.T) {
 	checkTokens(t, "SELECT :1, q'[:2]', :x::1:x::2", oracleDialect, []wantToken{
 		{Text, "SELECT "},
@@ -337,5 +415,77 @@ func TestOracleQuotedStrings(t *testing.T) {
 		{Comment, "/* c\n:3 */"},
 		{Text, " "},
 		{Placeholder, ":4"},
+	})
+
+	checkTokens(t, "SELECT q'§:1§', :2, q'#:3#', :4", oracleDialect, []wantToken{
+		{Text, "SELECT "},
+		{Quoted, "q'§:1§'"},
+		{Text, ", "},
+		{Placeholder, ":2"},
+		{Text, ", "},
+		{Quoted, "q'#:3#'"},
+		{Text, ", "},
+		{Placeholder, ":4"},
+	})
+
+	checkTokens(t, "q'", oracleDialect, []wantToken{
+		{Text, "q"},
+		{Quoted, "'"},
+	})
+
+	checkTokens(t, "q'[", oracleDialect, []wantToken{
+		{Quoted, "q'["},
+	})
+}
+
+func FuzzScannerNeverPanics(f *testing.F) {
+	for _, sql := range []string{
+		"",
+		"q'",
+		"q'[",
+		"q'§:1§'",
+		"SELECT ? /* outer /* inner ? */ still ? */, ?",
+		"SELECT ? // comment?\r, ?",
+		"SELECT ? { comment? }, ?",
+		"SELECT [unterminated",
+		"SELECT $tag$unterminated",
+		"SELECT 'unterminated",
+	} {
+		f.Add(sql)
+	}
+
+	dialects := []Dialect{
+		mysqlDialect,
+		sqliteDialect,
+		pgDialect,
+		ssDialect,
+		oracleDialect,
+		clickhouseDialect,
+		cqlDialect,
+		informixDialect,
+	}
+
+	f.Fuzz(func(t *testing.T, sql string) {
+		for dialectIndex, d := range dialects {
+			s := New(sql, d)
+			covered := 0
+
+			for {
+				tok, ok := s.Scan()
+				if !ok {
+					break
+				}
+
+				if tok.Start != covered || tok.End <= tok.Start || tok.End > len(sql) {
+					t.Fatalf("dialect %d: invalid token range [%d:%d] at offset %d", dialectIndex, tok.Start, tok.End, covered)
+				}
+
+				covered = tok.End
+			}
+
+			if covered != len(sql) {
+				t.Fatalf("dialect %d: unclosed input at offset %d", dialectIndex, covered)
+			}
+		}
 	})
 }

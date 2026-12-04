@@ -645,9 +645,14 @@ func TestInterpolateSkipsComments(t *testing.T) {
 		{SQLite, "SELECT * FROM t -- don't\nWHERE id = ?", []interface{}{1}, "SELECT * FROM t -- don't\nWHERE id = 1"},
 		{ClickHouse, "SELECT * FROM t /* don't */ WHERE id = ?", []interface{}{1}, "SELECT * FROM t /* don't */ WHERE id = 1"},
 		{ClickHouse, "SELECT ? # don't ?\n, ?", []interface{}{1, 2}, "SELECT 1 # don't ?\n, 2"},
+		{ClickHouse, "SELECT 1--?\n, ?", []interface{}{2}, "SELECT 1--?\n, 2"},
+		{ClickHouse, "SELECT ? // don't ?\n, ?", []interface{}{1, 2}, "SELECT 1 // don't ?\n, 2"},
 		{PostgreSQL, "SELECT * FROM t -- don't\nWHERE id = $1", []interface{}{1}, "SELECT * FROM t -- don't\nWHERE id = 1"},
 		{SQLServer, "SELECT * FROM t /* don't */ WHERE id = @p1", []interface{}{1}, "SELECT * FROM t /* don't */ WHERE id = 1"},
 		{Oracle, "SELECT * FROM t -- don't\nWHERE id = :1", []interface{}{1}, "SELECT * FROM t -- don't\nWHERE id = 1"},
+		{CQL, "SELECT ? // don't ?\n, ?", []interface{}{1, 2}, "SELECT 1 // don't ?\n, 2"},
+		{CQL, "SELECT ? -- don't ?\r, ?", []interface{}{1, 2}, "SELECT 1 -- don't ?\r, 2"},
+		{Informix, "SELECT ? { don't ? }, ?", []interface{}{1, 2}, "SELECT 1 { don't ? }, 2"},
 
 		{MySQL, "SELECT ? /* why? */, ? -- or?", []interface{}{1, 2}, "SELECT 1 /* why? */, 2 -- or?"},
 		{SQLite, "SELECT ? /* why? */, ?", []interface{}{1, 2}, "SELECT 1 /* why? */, 2"},
@@ -664,21 +669,26 @@ func TestInterpolateSkipsComments(t *testing.T) {
 		{MySQL, "SELECT /*!40101 ? */, ?", []interface{}{1, 2}, "SELECT /*!40101 1 */, 2"},
 		{MySQL, "SELECT /*+ ? */ ?", []interface{}{1}, "SELECT /*+ ? */ 1"},
 
-		// MySQL requires whitespace/control after --; other flavors do not.
+		// MySQL requires whitespace/control after --; PostgreSQL and ClickHouse do not.
 		{MySQL, "SELECT 1--?", []interface{}{1}, "SELECT 1--1"},
 		{PostgreSQL, "SELECT 1--?", []interface{}{1}, "SELECT 1--?"},
+		{ClickHouse, "SELECT 1--?", []interface{}{1}, "SELECT 1--?"},
 
-		// # is only a MySQL-family comment marker.
+		// # has different rules between MySQL/Doris and ClickHouse.
 		{PostgreSQL, "SELECT 5 # $1, 4 / $2, '--', $3", []interface{}{1, 2, 3}, "SELECT 5 # 1, 4 / 2, '--', 3"},
 		{SQLite, "SELECT '#', ? # ?", []interface{}{1, 2}, "SELECT '#', 1 # 2"},
 
-		// PostgreSQL and SQL Server support nested block comments.
+		// PostgreSQL, SQL Server and ClickHouse support nested block comments.
 		{PostgreSQL, "SELECT $1 /* outer /* inner $2 */ still $3 */ , $4", []interface{}{1, 2, 3, 4}, "SELECT 1 /* outer /* inner $2 */ still $3 */ , 4"},
 		{SQLServer, "SELECT @p1 /* outer /* inner @p2 */ still @p3 */ , @p4", []interface{}{1, 2, 3, 4}, "SELECT 1 /* outer /* inner @p2 */ still @p3 */ , 4"},
+		{ClickHouse, "SELECT ? /* outer /* inner ? */ still ? */ , ?", []interface{}{1, 2}, "SELECT 1 /* outer /* inner ? */ still ? */ , 2"},
 
 		// Other opaque regions must suppress placeholders too.
 		{PostgreSQL, "SELECT $tag$-- $1 /*?*/$tag$, $2", []interface{}{1, 2}, "SELECT $tag$-- $1 /*?*/$tag$, 2"},
 		{Oracle, "SELECT q'[:1 -- ?]', :2", []interface{}{1, 2}, "SELECT q'[:1 -- ?]', 2"},
+		{Oracle, "SELECT q'§:1§', :2", []interface{}{1, 2}, "SELECT q'§:1§', 2"},
+		{Oracle, "SELECT q'", nil, "SELECT q'"},
+		{Oracle, "SELECT q'[", nil, "SELECT q'["},
 		{SQLServer, "SELECT [a@p1], @p2", []interface{}{1, 2}, "SELECT [a@p1], 2"},
 	}
 

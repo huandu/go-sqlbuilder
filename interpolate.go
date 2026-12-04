@@ -56,14 +56,31 @@ func dialectForFlavor(flavor Flavor) lexer.Dialect {
 		return lexer.Dialect{
 			Placeholder:           lexer.QuestionMark,
 			HashComment:           true,
-			DashCommentNeedsSpace: true,
+			HashCommentNeedsSpace: true,
+			SlashSlashComment:     true,
+			BlockCommentNested:    true,
 			BackslashEscape:       true,
 			BacktickIdent:         true,
 		}
 
-	case SQLite, CQL, Presto, Informix:
+	case SQLite, Presto:
 		return lexer.Dialect{
 			Placeholder:   lexer.QuestionMark,
+			BacktickIdent: true,
+		}
+
+	case CQL:
+		return lexer.Dialect{
+			Placeholder:         lexer.QuestionMark,
+			SlashSlashComment:   true,
+			LineCommentEndsOnCR: true,
+			BacktickIdent:       true,
+		}
+
+	case Informix:
+		return lexer.Dialect{
+			Placeholder:   lexer.QuestionMark,
+			BraceComment:  true,
 			BacktickIdent: true,
 		}
 	}

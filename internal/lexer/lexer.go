@@ -69,7 +69,11 @@ const (
 type Dialect struct {
 	Placeholder           PlaceholderStyle
 	HashComment           bool
+	HashCommentNeedsSpace bool
 	DashCommentNeedsSpace bool
+	SlashSlashComment     bool
+	BraceComment          bool
+	LineCommentEndsOnCR   bool
 	BlockCommentNested    bool
 	ExecutableComment     bool
 	BackslashEscape       bool
@@ -142,7 +146,7 @@ func (s *Scanner) Scan() (Token, bool) {
 
 func (s *Scanner) nextSpecial() (Token, bool) {
 	switch s.sql[s.pos] {
-	case '-', '/', '#':
+	case '-', '/', '#', '{':
 		if tok, ok := s.scanComment(); ok {
 			return tok, true
 		}
@@ -174,18 +178,17 @@ func (s *Scanner) scanComment() (Token, bool) {
 			return Token{}, false
 		}
 
-		if end := strings.IndexByte(rest, '\n'); end >= 0 {
-			return Token{Type: Comment, Start: s.pos, End: s.pos + end}, true
-		}
-
-		return Token{Type: Comment, Start: s.pos, End: len(s.sql)}, true
+		return s.scanLineComment(rest), true
 
 	case s.d.HashComment && rest[0] == '#':
-		if end := strings.IndexByte(rest, '\n'); end >= 0 {
-			return Token{Type: Comment, Start: s.pos, End: s.pos + end}, true
+		if s.d.HashCommentNeedsSpace && (len(rest) < 2 || (rest[1] != ' ' && rest[1] != '!')) {
+			return Token{}, false
 		}
 
-		return Token{Type: Comment, Start: s.pos, End: len(s.sql)}, true
+		return s.scanLineComment(rest), true
+
+	case s.d.SlashSlashComment && strings.HasPrefix(rest, "//"):
+		return s.scanLineComment(rest), true
 
 	case strings.HasPrefix(rest, "/*"):
 		// MySQL executes the content of /*! ... */, so it must be lexed as code.
@@ -226,9 +229,32 @@ func (s *Scanner) scanComment() (Token, bool) {
 		}
 
 		return Token{Type: Comment, Start: s.pos, End: len(s.sql)}, true
+
+	case s.d.BraceComment && rest[0] == '{':
+		if end := strings.IndexByte(rest[1:], '}'); end >= 0 {
+			return Token{Type: Comment, Start: s.pos, End: s.pos + end + 2}, true
+		}
+
+		return Token{Type: Comment, Start: s.pos, End: len(s.sql)}, true
 	}
 
 	return Token{}, false
+}
+
+func (s *Scanner) scanLineComment(rest string) Token {
+	end := len(rest)
+
+	if newline := strings.IndexByte(rest, '\n'); newline >= 0 {
+		end = newline
+	}
+
+	if s.d.LineCommentEndsOnCR {
+		if carriageReturn := strings.IndexByte(rest, '\r'); carriageReturn >= 0 && carriageReturn < end {
+			end = carriageReturn
+		}
+	}
+
+	return Token{Type: Comment, Start: s.pos, End: s.pos + end}
 }
 
 func (s *Scanner) scanPlaceholder() (Token, bool) {
@@ -301,7 +327,7 @@ func (s *Scanner) scanQuoted() (Token, bool) {
 	case s.d.PGStyle && rest[0] == '$':
 		return s.scanDollarQuote()
 
-	case s.d.OracleAltQuote && len(rest) > 1 && (rest[0] == 'q' || rest[0] == 'Q') && rest[1] == '\'':
+	case s.d.OracleAltQuote && len(rest) > 2 && (rest[0] == 'q' || rest[0] == 'Q') && rest[1] == '\'':
 		return s.scanOracleQuoted(), true
 
 	case s.d.Placeholder == ColonNumber && rest[0] == ':':
@@ -415,7 +441,7 @@ func (s *Scanner) scanDollarQuote() (Token, bool) {
 
 func (s *Scanner) scanOracleQuoted() Token {
 	pos := s.pos
-	delimiter := s.sql[pos+2]
+	delimiter, delimiterSize := utf8.DecodeRuneInString(s.sql[pos+2:])
 	closing := delimiter
 
 	switch delimiter {
@@ -429,18 +455,19 @@ func (s *Scanner) scanOracleQuoted() Token {
 		closing = '>'
 	}
 
-	for i := pos + 3; i < len(s.sql); {
-		if s.sql[i] != closing {
-			_, size := utf8.DecodeRuneInString(s.sql[i:])
+	for i := pos + 2 + delimiterSize; i < len(s.sql); {
+		r, size := utf8.DecodeRuneInString(s.sql[i:])
+
+		if r != closing {
 			i += size
 			continue
 		}
 
-		if i+1 < len(s.sql) && s.sql[i+1] == '\'' {
-			return Token{Type: Quoted, Start: pos, End: i + 2}
+		if i+size < len(s.sql) && s.sql[i+size] == '\'' {
+			return Token{Type: Quoted, Start: pos, End: i + size + 1}
 		}
 
-		i++
+		i += size
 	}
 
 	return Token{Type: Quoted, Start: pos, End: len(s.sql)}
