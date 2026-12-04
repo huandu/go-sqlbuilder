@@ -10,6 +10,7 @@ import (
 	"math"
 	"reflect"
 	"strconv"
+	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -98,6 +99,14 @@ func mysqlLikeInterpolate(flavor Flavor, query string, args ...interface{}) (str
 
 			if quote == 0 {
 				quote = '`'
+			}
+
+		case '-', '/', '#':
+			if quote == 0 {
+				if n := sqlCommentSize(query[offset-sz:], flavor); n > 0 {
+					offset += n - sz
+					target = query[offset:]
+				}
 			}
 
 		case '\\':
@@ -283,6 +292,14 @@ func postgresqlInterpolate(query string, args ...interface{}) (string, error) {
 				quote = '"'
 			}
 
+		case '-', '/', '#':
+			if quote == 0 {
+				if n := sqlCommentSize(query[offset-sz:], PostgreSQL); n > 0 {
+					offset += n - sz
+					target = query[offset:]
+				}
+			}
+
 		case '\\':
 			// A backslash is an escape character only in E'...' strings.
 			if quote == '\'' && escapeString {
@@ -392,6 +409,14 @@ func sqlserverInterpolate(query string, args ...interface{}) (string, error) {
 
 			if quote == 0 {
 				quote = '\''
+			}
+
+		case '-', '/', '#':
+			if quote == 0 {
+				if n := sqlCommentSize(query[offset-sz:], SQLServer); n > 0 {
+					offset += n - sz
+					target = query[offset:]
+				}
 			}
 
 		case '"':
@@ -573,6 +598,14 @@ func oracleInterpolate(query string, args ...interface{}) (string, error) {
 				quote = '\''
 			}
 
+		case '-', '/', '#':
+			if quote == 0 {
+				if n := sqlCommentSize(query[offset-sz:], Oracle); n > 0 {
+					offset += n - sz
+					target = query[offset:]
+				}
+			}
+
 		case '"':
 			if quote == '"' {
 				quote = 0
@@ -587,6 +620,49 @@ func oracleInterpolate(query string, args ...interface{}) (string, error) {
 
 	buf = append(buf, query...)
 	return *(*string)(unsafe.Pointer(&buf)), nil
+}
+
+// sqlCommentSize returns the byte size of the comment at the beginning of s,
+// or 0 if s doesn't start with a comment.
+//
+// Line comments start with "--" and end before the next newline.
+// MySQL and Doris also accept "#", and require a whitespace or control
+// character after "--". Block comments start with "/*" and end after "*/".
+// MySQL and Doris execute the content of "/*! ... */", so it's not skipped.
+func sqlCommentSize(s string, flavor Flavor) int {
+	mysqlLike := flavor == MySQL || flavor == Doris
+
+	switch {
+	case strings.HasPrefix(s, "--"):
+		if mysqlLike && len(s) > 2 && s[2] > ' ' && s[2] != 0x7f {
+			return 0
+		}
+
+	case strings.HasPrefix(s, "#"):
+		if !mysqlLike {
+			return 0
+		}
+
+	case strings.HasPrefix(s, "/*"):
+		if mysqlLike && strings.HasPrefix(s, "/*!") {
+			return 0
+		}
+
+		if end := strings.Index(s[2:], "*/"); end >= 0 {
+			return end + 4
+		}
+
+		return len(s)
+
+	default:
+		return 0
+	}
+
+	if end := strings.IndexByte(s, '\n'); end >= 0 {
+		return end
+	}
+
+	return len(s)
 }
 
 func encodeValue(buf []byte, arg interface{}, flavor Flavor) ([]byte, error) {
