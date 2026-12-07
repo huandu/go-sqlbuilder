@@ -61,8 +61,13 @@ var (
 		BackslashEscape:       true,
 		BacktickIdent:         true,
 	}
-	sqliteDialect     = Dialect{Placeholder: QuestionMark, BacktickIdent: true, BracketIdent: true}
-	pgDialect         = Dialect{Placeholder: DollarNumber, BlockCommentNested: true, PGStyle: true}
+	sqliteDialect = Dialect{Placeholder: QuestionMark, BacktickIdent: true, BracketIdent: true}
+	pgDialect     = Dialect{
+		Placeholder:        DollarNumber,
+		BlockCommentNested: true,
+		DollarQuote:        true,
+		EscapeStringPrefix: true,
+	}
 	ssDialect         = Dialect{Placeholder: AtNumber, BlockCommentNested: true, BracketIdent: true}
 	oracleDialect     = Dialect{Placeholder: ColonNumber, OracleAltQuote: true}
 	clickhouseDialect = Dialect{
@@ -79,6 +84,7 @@ var (
 		SlashSlashComment:   true,
 		LineCommentEndsOnCR: true,
 		BacktickIdent:       true,
+		DollarQuote:         true,
 	}
 	informixDialect = Dialect{
 		Placeholder:   QuestionMark,

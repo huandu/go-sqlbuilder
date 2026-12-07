@@ -659,6 +659,19 @@ fmt.Println(err)
 // <nil>
 ```
 
+`Flavor.Interpolate` uses a preset dialect for its flavor. If a server is configured with non-default quoting rules, start from that preset and customize it:
+
+```go
+d := InterpolateDialectForFlavor(MySQL)
+d.BracketIdent = true // treat [name] as a quoted identifier
+in := NewInterpolator(MySQL, d)
+
+query, err := in.Interpolate("SELECT [a?], ?", []interface{}{1})
+// query: SELECT [a?], 1
+```
+
+`InterpolateDialect` exposes every lexical rule (placeholder style, comments, quoted strings and identifiers). The `Flavor` passed to `NewInterpolator` still controls value encoding, such as string escaping and time formatting.
+
 ## License
 
 This package is licensed under the MIT license. For more information, refer to the LICENSE file.
