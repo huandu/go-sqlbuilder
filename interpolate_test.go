@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -693,6 +694,8 @@ func TestInterpolateSkipsComments(t *testing.T) {
 		{SQLite, "SELECT [a?], ?", []interface{}{1}, "SELECT [a?], 1"},
 		{SQLite, "SELECT [owner's name], [a--b], [c/*d], ?", []interface{}{1}, "SELECT [owner's name], [a--b], [c/*d], 1"},
 		{Presto, "SELECT ARRAY[?, ?][?]", []interface{}{1, 2, 1}, "SELECT ARRAY[1, 2][1]"},
+		{CQL, "SELECT $$a?$$, ?", []interface{}{1}, "SELECT $$a?$$, 1"},
+		{CQL, "SELECT $$O'Reilly?$$, ?", []interface{}{1}, "SELECT $$O'Reilly?$$, 1"},
 	}
 
 	for _, tc := range cases {
@@ -713,5 +716,126 @@ func TestInterpolateExecutableCommentMissingArgs(t *testing.T) {
 	_, err := MySQL.Interpolate("SELECT /*! ? */, ?", []interface{}{1})
 	if !errors.Is(err, ErrInterpolateMissingArgs) {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestInterpolatorWithCustomConfig(t *testing.T) {
+	a := assert.New(t)
+
+	// MySQL does not use bracket identifiers by default. Enable them in a
+	// custom config for SQL that uses SQL Server style brackets.
+	in := NewInterpolator(&InterpolateConfig{
+		Placeholder:  InterpolateQuestionMark,
+		BracketIdent: true,
+	})
+
+	query, err := in.Interpolate("SELECT [a?], ?", []interface{}{1}, MySQL)
+	a.NilError(err)
+	a.Equal("SELECT [a?], 1", query)
+
+	// The same dialect can be reused with a different flavor for value encoding.
+	query, err = in.Interpolate("SELECT [a?], ?", []interface{}{"x"}, SQLite)
+	a.NilError(err)
+	a.Equal("SELECT [a?], 'x'", query)
+
+	// With the default MySQL dialect the same ? is treated as a placeholder.
+	query, err = MySQL.Interpolate("SELECT [a?], ?", []interface{}{1, 2})
+	a.NilError(err)
+	a.Equal("SELECT [a1], 2", query)
+}
+
+func TestFlavorInterpolatorsUsePresets(t *testing.T) {
+	a := assert.New(t)
+	flavors := []Flavor{MySQL, PostgreSQL, SQLite, SQLServer, CQL, ClickHouse, Presto, Oracle, Informix, Doris}
+
+	for _, flavor := range flavors {
+		sql := "SELECT ?"
+
+		switch flavor {
+		case PostgreSQL:
+			sql = "SELECT $1"
+		case SQLServer:
+			sql = "SELECT @p1"
+		case Oracle:
+			sql = "SELECT :1"
+		}
+
+		a.Assert(flavor < maxFlavor)
+		in := flavorInterpolators[flavor]
+		a.Assert(in != nil)
+
+		want, err := flavor.Interpolate(sql, []interface{}{1})
+		a.NilError(err)
+
+		got, err := in.Interpolate(sql, []interface{}{1}, flavor)
+		a.NilError(err)
+		a.Equal(got, want)
+	}
+}
+
+func TestInterpolateUnsupportedFlavor(t *testing.T) {
+	for _, flavor := range []Flavor{invalidFlavor, Flavor(-1), Flavor(1000)} {
+		_, err := flavor.Interpolate("SELECT ?", []interface{}{1})
+		if !errors.Is(err, ErrInterpolateNotImplemented) {
+			t.Fatalf("flavor %d: unexpected error: %v", flavor, err)
+		}
+	}
+}
+
+func TestFlavorInterpolateWithNilInterpolator(t *testing.T) {
+	saved := flavorInterpolators[MySQL]
+	flavorInterpolators[MySQL] = nil
+	defer func() { flavorInterpolators[MySQL] = saved }()
+
+	_, err := MySQL.Interpolate("SELECT ?", []interface{}{1})
+	if !errors.Is(err, ErrInterpolateNotImplemented) {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestInterpolatorWithoutPlaceholder(t *testing.T) {
+	for _, config := range []*InterpolateConfig{nil, &InterpolateConfig{}} {
+		_, err := NewInterpolator(config).Interpolate("SELECT 1", nil, MySQL)
+		if !errors.Is(err, ErrInterpolateNotImplemented) {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	}
+}
+
+func TestInterpolatorConcurrentUse(t *testing.T) {
+	a := assert.New(t)
+	in := NewInterpolator(&InterpolateConfig{
+		Placeholder:  InterpolateQuestionMark,
+		BracketIdent: true,
+	})
+
+	const goroutines = 16
+	errs := make(chan error, goroutines)
+	var wg sync.WaitGroup
+
+	for i := 0; i < goroutines; i++ {
+		wg.Add(1)
+
+		go func(n int) {
+			defer wg.Done()
+
+			got, err := in.Interpolate("SELECT [a?], ?", []interface{}{n}, MySQL)
+			if err != nil {
+				errs <- err
+				return
+			}
+
+			want := fmt.Sprintf("SELECT [a?], %d", n)
+			if got != want {
+				errs <- fmt.Errorf("unexpected query: got %q, want %q", got, want)
+			}
+		}(i)
+	}
+
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		a.NilError(err)
 	}
 }

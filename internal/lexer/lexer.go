@@ -79,22 +79,31 @@ type Dialect struct {
 	BackslashEscape       bool
 	BacktickIdent         bool
 	BracketIdent          bool
-	PGStyle               bool
+	DollarQuote           bool
+	EscapeStringPrefix    bool
 	OracleAltQuote        bool
 }
 
 // Scanner walks a SQL query once and emits tokens covering the whole input.
 type Scanner struct {
 	sql        string
-	d          Dialect
+	d          *Dialect
 	pos        int
 	codeStart  int
 	pending    Token
 	hasPending bool
 }
 
-// New creates a scanner for sql using the rules in d.
-func New(sql string, d Dialect) *Scanner {
+var zeroDialect Dialect
+
+// New creates a scanner for sql using the rules in d. The dialect is kept by
+// pointer and must not be modified while the scanner is in use. A nil dialect
+// is treated as an empty one.
+func New(sql string, d *Dialect) *Scanner {
+	if d == nil {
+		d = &zeroDialect
+	}
+
 	return &Scanner{sql: sql, d: d}
 }
 
@@ -324,7 +333,7 @@ func (s *Scanner) scanQuoted() (Token, bool) {
 	case s.d.BracketIdent && rest[0] == '[':
 		return s.scanBracket(), true
 
-	case s.d.PGStyle && rest[0] == '$':
+	case s.d.DollarQuote && rest[0] == '$':
 		return s.scanDollarQuote()
 
 	case s.d.OracleAltQuote && len(rest) > 2 && (rest[0] == 'q' || rest[0] == 'Q') && rest[1] == '\'':
@@ -339,7 +348,7 @@ func (s *Scanner) scanQuoted() (Token, bool) {
 
 func (s *Scanner) scanSimpleQuoted(delimiter byte) Token {
 	pos := s.pos
-	backslash := s.d.BackslashEscape || (s.d.PGStyle && delimiter == '\'' && s.isEscapeStringPrefix(pos))
+	backslash := s.d.BackslashEscape || (s.d.EscapeStringPrefix && delimiter == '\'' && s.isEscapeStringPrefix(pos))
 
 	for i := pos + 1; i < len(s.sql); {
 		ch := s.sql[i]
