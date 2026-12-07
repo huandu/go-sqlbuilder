@@ -724,7 +724,7 @@ func TestInterpolatorWithCustomConfig(t *testing.T) {
 
 	// MySQL does not use bracket identifiers by default. Enable them in a
 	// custom config for SQL that uses SQL Server style brackets.
-	in := NewInterpolator(InterpolateConfig{
+	in := NewInterpolator(&InterpolateConfig{
 		Placeholder:  InterpolateQuestionMark,
 		BracketIdent: true,
 	})
@@ -774,15 +774,17 @@ func TestFlavorInterpolatorsUsePresets(t *testing.T) {
 }
 
 func TestInterpolatorWithoutPlaceholder(t *testing.T) {
-	_, err := NewInterpolator(InterpolateConfig{}).Interpolate("SELECT 1", nil, MySQL)
-	if !errors.Is(err, ErrInterpolateNotImplemented) {
-		t.Fatalf("unexpected error: %v", err)
+	for _, config := range []*InterpolateConfig{nil, &InterpolateConfig{}} {
+		_, err := NewInterpolator(config).Interpolate("SELECT 1", nil, MySQL)
+		if !errors.Is(err, ErrInterpolateNotImplemented) {
+			t.Fatalf("unexpected error: %v", err)
+		}
 	}
 }
 
 func TestInterpolatorConcurrentUse(t *testing.T) {
 	a := assert.New(t)
-	in := NewInterpolator(InterpolateConfig{
+	in := NewInterpolator(&InterpolateConfig{
 		Placeholder:  InterpolateQuestionMark,
 		BracketIdent: true,
 	})

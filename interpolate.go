@@ -90,11 +90,20 @@ type Interpolator struct {
 	dialect lexer.Dialect
 }
 
-// NewInterpolator creates a reusable Interpolator from config. The returned
+// NewInterpolator creates a reusable Interpolator from config. A pointer is
+// used to avoid copying the fairly large config. The config is copied into the
+// returned value, so callers may reuse or modify it afterwards. The returned
 // value holds no flavor-specific state; Flavor is supplied only when values
-// are interpolated, where it controls value encoding.
-func NewInterpolator(config InterpolateConfig) *Interpolator {
-	return &Interpolator{dialect: config.lexerDialect()}
+// are interpolated, where it controls value encoding. A nil config creates an
+// Interpolator with no placeholder style.
+func NewInterpolator(config *InterpolateConfig) *Interpolator {
+	in := &Interpolator{}
+
+	if config != nil {
+		in.dialect = config.lexerDialect()
+	}
+
+	return in
 }
 
 // Interpolate replaces every placeholder in sql with the encoded value of the
@@ -181,7 +190,8 @@ var flavorInterpolators = func() map[Flavor]*Interpolator {
 	m := make(map[Flavor]*Interpolator, len(flavorInterpolateConfigs))
 
 	for flavor, config := range flavorInterpolateConfigs {
-		m[flavor] = NewInterpolator(config)
+		config := config
+		m[flavor] = NewInterpolator(&config)
 	}
 
 	return m

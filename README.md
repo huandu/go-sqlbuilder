@@ -662,7 +662,7 @@ fmt.Println(err)
 `Flavor.Interpolate` uses a private, pre-initialized dialect for its flavor. If a server is configured with non-default quoting rules, build a custom `InterpolateConfig` and create a reusable `Interpolator`:
 
 ```go
-in := NewInterpolator(InterpolateConfig{
+in := NewInterpolator(&InterpolateConfig{
     Placeholder:  InterpolateQuestionMark,
     BracketIdent: true, // treat [name] as a quoted identifier
 })
