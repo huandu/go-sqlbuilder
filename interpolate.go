@@ -64,8 +64,8 @@ func toLexerPlaceholder(p InterpolatePlaceholder) lexer.PlaceholderStyle {
 	return lexer.NoPlaceholder
 }
 
-func (c InterpolateConfig) lexerDialect() lexer.Dialect {
-	return lexer.Dialect{
+func (c *InterpolateConfig) lexerDialect() *lexer.Dialect {
+	return &lexer.Dialect{
 		Placeholder:           toLexerPlaceholder(c.Placeholder),
 		HashComment:           c.HashComment,
 		HashCommentNeedsSpace: c.HashCommentNeedsSpace,
@@ -87,23 +87,24 @@ func (c InterpolateConfig) lexerDialect() lexer.Dialect {
 // Interpolator is an immutable interpolation dialect. It holds only lexical
 // rules and is safe for concurrent use by multiple goroutines.
 type Interpolator struct {
-	dialect lexer.Dialect
+	dialect *lexer.Dialect
 }
 
-// NewInterpolator creates a reusable Interpolator from config. A pointer is
-// used to avoid copying the fairly large config. The config is copied into the
-// returned value, so callers may reuse or modify it afterwards. The returned
-// value holds no flavor-specific state; Flavor is supplied only when values
-// are interpolated, where it controls value encoding. A nil config creates an
-// Interpolator with no placeholder style.
-func NewInterpolator(config *InterpolateConfig) *Interpolator {
-	in := &Interpolator{}
+var emptyLexerDialect lexer.Dialect
 
-	if config != nil {
-		in.dialect = config.lexerDialect()
+// NewInterpolator creates a reusable Interpolator from config. A pointer is
+// used to avoid copying the fairly large config. The config is converted into
+// an internal dialect owned by the returned value; neither is retained by the
+// caller's config, so callers may reuse or modify their config afterwards. The
+// returned value holds no flavor-specific state; Flavor is supplied only when
+// values are interpolated, where it controls value encoding. A nil config
+// creates an Interpolator with no placeholder style.
+func NewInterpolator(config *InterpolateConfig) *Interpolator {
+	if config == nil {
+		return &Interpolator{dialect: &emptyLexerDialect}
 	}
 
-	return in
+	return &Interpolator{dialect: config.lexerDialect()}
 }
 
 // Interpolate replaces every placeholder in sql with the encoded value of the
@@ -117,10 +118,11 @@ func (in *Interpolator) Interpolate(sql string, args []interface{}, flavor Flavo
 	return interpolateSQL(sql, args, flavor, in.dialect)
 }
 
-// Preset configs used by Flavor.Interpolate. Each flavor gets its own
-// Interpolator at package initialization; these values are unexported and
-// never modified afterwards.
-var flavorInterpolateConfigs = map[Flavor]InterpolateConfig{
+// Preset configs used by Flavor.Interpolate. Flavor values are contiguous
+// iota constants and are not part of any persisted format, so a slice indexed
+// by Flavor is safe and avoids a map lookup on every interpolation.
+var flavorInterpolateConfigs = []*InterpolateConfig{
+	invalidFlavor: nil,
 	MySQL: {
 		Placeholder:           InterpolateQuestionMark,
 		HashComment:           true,
@@ -186,21 +188,20 @@ var flavorInterpolateConfigs = map[Flavor]InterpolateConfig{
 	},
 }
 
-var flavorInterpolators = func() map[Flavor]*Interpolator {
-	m := make(map[Flavor]*Interpolator, len(flavorInterpolateConfigs))
+var flavorInterpolators = func() []*Interpolator {
+	in := make([]*Interpolator, len(flavorInterpolateConfigs))
 
-	for flavor, config := range flavorInterpolateConfigs {
-		config := config
-		m[flavor] = NewInterpolator(&config)
+	for i, config := range flavorInterpolateConfigs {
+		in[i] = NewInterpolator(config)
 	}
 
-	return m
+	return in
 }()
 
 // interpolateSQL replaces every placeholder token found by the lexer with the
 // encoded value of the corresponding argument. All other tokens are copied
 // verbatim. Value encoding is deliberately kept independent from tokenizing.
-func interpolateSQL(query string, args []interface{}, flavor Flavor, d lexer.Dialect) (string, error) {
+func interpolateSQL(query string, args []interface{}, flavor Flavor, d *lexer.Dialect) (string, error) {
 	if d.Placeholder == lexer.NoPlaceholder {
 		return "", ErrInterpolateNotImplemented
 	}

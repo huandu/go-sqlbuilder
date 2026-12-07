@@ -85,12 +85,11 @@ func (f Flavor) String() string {
 // If there are some args missing in sql, e.g. the number of placeholders are larger than len(args),
 // returns ErrMissingArgs error.
 func (f Flavor) Interpolate(sql string, args []interface{}) (string, error) {
-	in, ok := flavorInterpolators[f]
-	if !ok {
+	if f < 0 || int(f) >= len(flavorInterpolators) {
 		return "", ErrInterpolateNotImplemented
 	}
 
-	return in.Interpolate(sql, args, f)
+	return flavorInterpolators[f].Interpolate(sql, args, f)
 }
 
 // NewCreateTableBuilder creates a new CREATE TABLE builder with flavor.

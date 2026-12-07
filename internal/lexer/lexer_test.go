@@ -15,7 +15,7 @@ type wantToken struct {
 	text string
 }
 
-func scanAll(sql string, d Dialect) []string {
+func scanAll(sql string, d *Dialect) []string {
 	s := New(sql, d)
 	var got []string
 	covered := 0
@@ -41,7 +41,7 @@ func scanAll(sql string, d Dialect) []string {
 	return got
 }
 
-func checkTokens(t *testing.T, sql string, d Dialect, want []wantToken) {
+func checkTokens(t *testing.T, sql string, d *Dialect, want []wantToken) {
 	a := assert.New(t)
 
 	expected := make([]string, 0, len(want))
@@ -94,7 +94,7 @@ var (
 )
 
 func TestMySQLTokens(t *testing.T) {
-	checkTokens(t, "SELECT ? -- don't\nWHERE ? = '?' /* c? */ # h?\nAND `?` ?", mysqlDialect, []wantToken{
+	checkTokens(t, "SELECT ? -- don't\nWHERE ? = '?' /* c? */ # h?\nAND `?` ?", &mysqlDialect, []wantToken{
 		{Text, "SELECT "},
 		{Placeholder, "?"},
 		{Text, " "},
@@ -113,7 +113,7 @@ func TestMySQLTokens(t *testing.T) {
 		{Placeholder, "?"},
 	})
 
-	checkTokens(t, "SELECT ? /*!40101 ? */, ? /*+ ? */ ?", mysqlDialect, []wantToken{
+	checkTokens(t, "SELECT ? /*!40101 ? */, ? /*+ ? */ ?", &mysqlDialect, []wantToken{
 		{Text, "SELECT "},
 		{Placeholder, "?"},
 		{Text, " /*!40101 "},
@@ -126,14 +126,14 @@ func TestMySQLTokens(t *testing.T) {
 		{Placeholder, "?"},
 	})
 
-	checkTokens(t, "SELECT 1--?", mysqlDialect, []wantToken{
+	checkTokens(t, "SELECT 1--?", &mysqlDialect, []wantToken{
 		{Text, "SELECT 1--"},
 		{Placeholder, "?"},
 	})
 }
 
 func TestMySQLComplexEscapes(t *testing.T) {
-	checkTokens(t, `SELECT 'a\\b\'c?', "a\"?", `+"`a\\`?`"+`, ?`, mysqlDialect, []wantToken{
+	checkTokens(t, `SELECT 'a\\b\'c?', "a\"?", `+"`a\\`?`"+`, ?`, &mysqlDialect, []wantToken{
 		{Text, "SELECT "},
 		{Quoted, `'a\\b\'c?'`},
 		{Text, ", "},
@@ -144,7 +144,7 @@ func TestMySQLComplexEscapes(t *testing.T) {
 		{Placeholder, "?"},
 	})
 
-	checkTokens(t, "SELECT 'a''b?', \"c\"\"d?\", `e``f?`, ?", mysqlDialect, []wantToken{
+	checkTokens(t, "SELECT 'a''b?', \"c\"\"d?\", `e``f?`, ?", &mysqlDialect, []wantToken{
 		{Text, "SELECT "},
 		{Quoted, "'a''b?'"},
 		{Text, ", "},
@@ -157,7 +157,7 @@ func TestMySQLComplexEscapes(t *testing.T) {
 }
 
 func TestMySQLMultilineAndQuotedColumns(t *testing.T) {
-	checkTokens(t, "SELECT 'line1\nline2?', `col\n?`, /* c\n? */ ?", mysqlDialect, []wantToken{
+	checkTokens(t, "SELECT 'line1\nline2?', `col\n?`, /* c\n? */ ?", &mysqlDialect, []wantToken{
 		{Text, "SELECT "},
 		{Quoted, "'line1\nline2?'"},
 		{Text, ", "},
@@ -168,7 +168,7 @@ func TestMySQLMultilineAndQuotedColumns(t *testing.T) {
 		{Placeholder, "?"},
 	})
 
-	checkTokens(t, "SELECT `a?b--#c`, \"d?e--#f\", 'g?--#h', ?", mysqlDialect, []wantToken{
+	checkTokens(t, "SELECT `a?b--#c`, \"d?e--#f\", 'g?--#h', ?", &mysqlDialect, []wantToken{
 		{Text, "SELECT "},
 		{Quoted, "`a?b--#c`"},
 		{Text, ", "},
@@ -181,7 +181,7 @@ func TestMySQLMultilineAndQuotedColumns(t *testing.T) {
 }
 
 func TestSQLiteBackslashAndQuotedColumns(t *testing.T) {
-	checkTokens(t, `SELECT '\', "\", '\\', ?`, sqliteDialect, []wantToken{
+	checkTokens(t, `SELECT '\', "\", '\\', ?`, &sqliteDialect, []wantToken{
 		{Text, "SELECT "},
 		{Quoted, `'\'`},
 		{Text, ", "},
@@ -192,7 +192,7 @@ func TestSQLiteBackslashAndQuotedColumns(t *testing.T) {
 		{Placeholder, "?"},
 	})
 
-	checkTokens(t, "SELECT `a?`, \"b?\", [c'?], ?", sqliteDialect, []wantToken{
+	checkTokens(t, "SELECT `a?`, \"b?\", [c'?], ?", &sqliteDialect, []wantToken{
 		{Text, "SELECT "},
 		{Quoted, "`a?`"},
 		{Text, ", "},
@@ -205,7 +205,7 @@ func TestSQLiteBackslashAndQuotedColumns(t *testing.T) {
 }
 
 func TestPostgreSQLEscapeAndUnicodeStrings(t *testing.T) {
-	checkTokens(t, `SELECT E'a\\b\'c?$1', e'\\', U&'d\0061t?$2', U&"d\0061t?$3", $4`, pgDialect, []wantToken{
+	checkTokens(t, `SELECT E'a\\b\'c?$1', e'\\', U&'d\0061t?$2', U&"d\0061t?$3", $4`, &pgDialect, []wantToken{
 		{Text, "SELECT E"},
 		{Quoted, `'a\\b\'c?$1'`},
 		{Text, ", e"},
@@ -218,7 +218,7 @@ func TestPostgreSQLEscapeAndUnicodeStrings(t *testing.T) {
 		{Placeholder, "$4"},
 	})
 
-	checkTokens(t, "SELECT 'a''b?$1', \"c\"\"d?$2\", $3", pgDialect, []wantToken{
+	checkTokens(t, "SELECT 'a''b?$1', \"c\"\"d?$2\", $3", &pgDialect, []wantToken{
 		{Text, "SELECT "},
 		{Quoted, "'a''b?$1'"},
 		{Text, ", "},
@@ -229,7 +229,7 @@ func TestPostgreSQLEscapeAndUnicodeStrings(t *testing.T) {
 }
 
 func TestPostgreSQLDollarQuotes(t *testing.T) {
-	checkTokens(t, "SELECT $$a?$1$$, $tag$b?$2$tag$, $_tag_1$c?$3$_tag_1$, $标签1$d?$4$标签1$, $5", pgDialect, []wantToken{
+	checkTokens(t, "SELECT $$a?$1$$, $tag$b?$2$tag$, $_tag_1$c?$3$_tag_1$, $标签1$d?$4$标签1$, $5", &pgDialect, []wantToken{
 		{Text, "SELECT "},
 		{Quoted, "$$a?$1$$"},
 		{Text, ", "},
@@ -242,17 +242,17 @@ func TestPostgreSQLDollarQuotes(t *testing.T) {
 		{Placeholder, "$5"},
 	})
 
-	checkTokens(t, "SELECT $0$, $abc, foo$bar$, foo$$, $6", pgDialect, []wantToken{
+	checkTokens(t, "SELECT $0$, $abc, foo$bar$, foo$$, $6", &pgDialect, []wantToken{
 		{Text, "SELECT $0$, $abc, foo$bar$, foo$$, "},
 		{Placeholder, "$6"},
 	})
 
-	checkTokens(t, "SELECT $tag$abc?$1", pgDialect, []wantToken{
+	checkTokens(t, "SELECT $tag$abc?$1", &pgDialect, []wantToken{
 		{Text, "SELECT "},
 		{Quoted, "$tag$abc?$1"},
 	})
 
-	checkTokens(t, "SELECT $a $b$ $a $ $1$b$1$1 $a$ $", pgDialect, []wantToken{
+	checkTokens(t, "SELECT $a $b$ $a $ $1$b$1$1 $a$ $", &pgDialect, []wantToken{
 		{Text, "SELECT $a "},
 		{Quoted, "$b$ $a $ $1$b$"},
 		{Text, "1"},
@@ -263,21 +263,21 @@ func TestPostgreSQLDollarQuotes(t *testing.T) {
 }
 
 func TestPostgreSQLBoundariesAndMultiline(t *testing.T) {
-	checkTokens(t, "SELECT 1$1, foo1$2, foo$3, $4", pgDialect, []wantToken{
+	checkTokens(t, "SELECT 1$1, foo1$2, foo$3, $4", &pgDialect, []wantToken{
 		{Text, "SELECT 1"},
 		{Placeholder, "$1"},
 		{Text, ", foo1$2, foo$3, "},
 		{Placeholder, "$4"},
 	})
 
-	checkTokens(t, `SELECT "a$1", `+"`b$2`"+`, $3`, pgDialect, []wantToken{
+	checkTokens(t, `SELECT "a$1", `+"`b$2`"+`, $3`, &pgDialect, []wantToken{
 		{Text, "SELECT "},
 		{Quoted, `"a$1"`},
 		{Text, ", `b$2`, "},
 		{Placeholder, "$3"},
 	})
 
-	checkTokens(t, "SELECT 'line1\nline2?$1', $$line1\n$2\nline2$$, /* c\n$3 */ $4", pgDialect, []wantToken{
+	checkTokens(t, "SELECT 'line1\nline2?$1', $$line1\n$2\nline2$$, /* c\n$3 */ $4", &pgDialect, []wantToken{
 		{Text, "SELECT "},
 		{Quoted, "'line1\nline2?$1'"},
 		{Text, ", "},
@@ -288,7 +288,7 @@ func TestPostgreSQLBoundariesAndMultiline(t *testing.T) {
 		{Placeholder, "$4"},
 	})
 
-	checkTokens(t, "SELECT /*!40101 $1 */, $2", pgDialect, []wantToken{
+	checkTokens(t, "SELECT /*!40101 $1 */, $2", &pgDialect, []wantToken{
 		{Text, "SELECT "},
 		{Comment, "/*!40101 $1 */"},
 		{Text, ", "},
@@ -297,7 +297,7 @@ func TestPostgreSQLBoundariesAndMultiline(t *testing.T) {
 }
 
 func TestSQLServerQuotedIdentifiers(t *testing.T) {
-	checkTokens(t, "SELECT @p1, [a@p2], N'@p3', /* @p4 */ @P5", ssDialect, []wantToken{
+	checkTokens(t, "SELECT @p1, [a@p2], N'@p3', /* @p4 */ @P5", &ssDialect, []wantToken{
 		{Text, "SELECT "},
 		{Placeholder, "@p1"},
 		{Text, ", "},
@@ -310,7 +310,7 @@ func TestSQLServerQuotedIdentifiers(t *testing.T) {
 		{Placeholder, "@P5"},
 	})
 
-	checkTokens(t, "SELECT [a@p1], \"b@p2\", 'c@p3', @p4", ssDialect, []wantToken{
+	checkTokens(t, "SELECT [a@p1], \"b@p2\", 'c@p3', @p4", &ssDialect, []wantToken{
 		{Text, "SELECT "},
 		{Quoted, "[a@p1]"},
 		{Text, ", "},
@@ -321,7 +321,7 @@ func TestSQLServerQuotedIdentifiers(t *testing.T) {
 		{Placeholder, "@p4"},
 	})
 
-	checkTokens(t, "SELECT 'line1\n@p2', /* c\n@p3 */ @p4", ssDialect, []wantToken{
+	checkTokens(t, "SELECT 'line1\n@p2', /* c\n@p3 */ @p4", &ssDialect, []wantToken{
 		{Text, "SELECT "},
 		{Quoted, "'line1\n@p2'"},
 		{Text, ", "},
@@ -332,7 +332,7 @@ func TestSQLServerQuotedIdentifiers(t *testing.T) {
 }
 
 func TestClickHouseCommentTokens(t *testing.T) {
-	checkTokens(t, "SELECT ? -- don't ?\n, ? /* outer /* inner ? */ still ? */, ? // slash?\n, ?", clickhouseDialect, []wantToken{
+	checkTokens(t, "SELECT ? -- don't ?\n, ? /* outer /* inner ? */ still ? */, ? // slash?\n, ?", &clickhouseDialect, []wantToken{
 		{Text, "SELECT "},
 		{Placeholder, "?"},
 		{Text, " "},
@@ -349,7 +349,7 @@ func TestClickHouseCommentTokens(t *testing.T) {
 		{Placeholder, "?"},
 	})
 
-	checkTokens(t, "SELECT # h?\n?, #! shebang?\n#h? ?", clickhouseDialect, []wantToken{
+	checkTokens(t, "SELECT # h?\n?, #! shebang?\n#h? ?", &clickhouseDialect, []wantToken{
 		{Text, "SELECT "},
 		{Comment, "# h?"},
 		{Text, "\n"},
@@ -364,7 +364,7 @@ func TestClickHouseCommentTokens(t *testing.T) {
 }
 
 func TestCQLCommentTokens(t *testing.T) {
-	checkTokens(t, "SELECT ? // don't ?\n, ? -- don't ?\r, ?", cqlDialect, []wantToken{
+	checkTokens(t, "SELECT ? // don't ?\n, ? -- don't ?\r, ?", &cqlDialect, []wantToken{
 		{Text, "SELECT "},
 		{Placeholder, "?"},
 		{Text, " "},
@@ -379,7 +379,7 @@ func TestCQLCommentTokens(t *testing.T) {
 }
 
 func TestInformixCommentTokens(t *testing.T) {
-	checkTokens(t, "SELECT ? { don't ? }, ?", informixDialect, []wantToken{
+	checkTokens(t, "SELECT ? { don't ? }, ?", &informixDialect, []wantToken{
 		{Text, "SELECT "},
 		{Placeholder, "?"},
 		{Text, " "},
@@ -390,7 +390,7 @@ func TestInformixCommentTokens(t *testing.T) {
 }
 
 func TestOracleQuotedStrings(t *testing.T) {
-	checkTokens(t, "SELECT :1, q'[:2]', :x::1:x::2", oracleDialect, []wantToken{
+	checkTokens(t, "SELECT :1, q'[:2]', :x::1:x::2", &oracleDialect, []wantToken{
 		{Text, "SELECT "},
 		{Placeholder, ":1"},
 		{Text, ", "},
@@ -400,12 +400,12 @@ func TestOracleQuotedStrings(t *testing.T) {
 		{Placeholder, ":2"},
 	})
 
-	checkTokens(t, "SELECT ::1::", oracleDialect, []wantToken{
+	checkTokens(t, "SELECT ::1::", &oracleDialect, []wantToken{
 		{Text, "SELECT "},
 		{Quoted, "::1::"},
 	})
 
-	checkTokens(t, "SELECT \"a:1\", 'b:2', q'[c:3]', :4", oracleDialect, []wantToken{
+	checkTokens(t, "SELECT \"a:1\", 'b:2', q'[c:3]', :4", &oracleDialect, []wantToken{
 		{Text, "SELECT "},
 		{Quoted, `"a:1"`},
 		{Text, ", "},
@@ -416,7 +416,7 @@ func TestOracleQuotedStrings(t *testing.T) {
 		{Placeholder, ":4"},
 	})
 
-	checkTokens(t, "SELECT 'line1\n:2', /* c\n:3 */ :4", oracleDialect, []wantToken{
+	checkTokens(t, "SELECT 'line1\n:2', /* c\n:3 */ :4", &oracleDialect, []wantToken{
 		{Text, "SELECT "},
 		{Quoted, "'line1\n:2'"},
 		{Text, ", "},
@@ -425,7 +425,7 @@ func TestOracleQuotedStrings(t *testing.T) {
 		{Placeholder, ":4"},
 	})
 
-	checkTokens(t, "SELECT q'§:1§', :2, q'#:3#', :4", oracleDialect, []wantToken{
+	checkTokens(t, "SELECT q'§:1§', :2, q'#:3#', :4", &oracleDialect, []wantToken{
 		{Text, "SELECT "},
 		{Quoted, "q'§:1§'"},
 		{Text, ", "},
@@ -436,12 +436,12 @@ func TestOracleQuotedStrings(t *testing.T) {
 		{Placeholder, ":4"},
 	})
 
-	checkTokens(t, "q'", oracleDialect, []wantToken{
+	checkTokens(t, "q'", &oracleDialect, []wantToken{
 		{Text, "q"},
 		{Quoted, "'"},
 	})
 
-	checkTokens(t, "q'[", oracleDialect, []wantToken{
+	checkTokens(t, "q'[", &oracleDialect, []wantToken{
 		{Quoted, "q'["},
 	})
 }
@@ -462,15 +462,15 @@ func FuzzScannerNeverPanics(f *testing.F) {
 		f.Add(sql)
 	}
 
-	dialects := []Dialect{
-		mysqlDialect,
-		sqliteDialect,
-		pgDialect,
-		ssDialect,
-		oracleDialect,
-		clickhouseDialect,
-		cqlDialect,
-		informixDialect,
+	dialects := []*Dialect{
+		&mysqlDialect,
+		&sqliteDialect,
+		&pgDialect,
+		&ssDialect,
+		&oracleDialect,
+		&clickhouseDialect,
+		&cqlDialect,
+		&informixDialect,
 	}
 
 	f.Fuzz(func(t *testing.T, sql string) {

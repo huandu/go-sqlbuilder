@@ -87,15 +87,23 @@ type Dialect struct {
 // Scanner walks a SQL query once and emits tokens covering the whole input.
 type Scanner struct {
 	sql        string
-	d          Dialect
+	d          *Dialect
 	pos        int
 	codeStart  int
 	pending    Token
 	hasPending bool
 }
 
-// New creates a scanner for sql using the rules in d.
-func New(sql string, d Dialect) *Scanner {
+var zeroDialect Dialect
+
+// New creates a scanner for sql using the rules in d. The dialect is kept by
+// pointer and must not be modified while the scanner is in use. A nil dialect
+// is treated as an empty one.
+func New(sql string, d *Dialect) *Scanner {
+	if d == nil {
+		d = &zeroDialect
+	}
+
 	return &Scanner{sql: sql, d: d}
 }
 

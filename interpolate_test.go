@@ -760,8 +760,8 @@ func TestFlavorInterpolatorsUsePresets(t *testing.T) {
 			sql = "SELECT :1"
 		}
 
-		in, ok := flavorInterpolators[flavor]
-		a.Assert(ok)
+		a.Assert(int(flavor) < len(flavorInterpolators))
+		in := flavorInterpolators[flavor]
 		a.Assert(in != nil)
 
 		want, err := flavor.Interpolate(sql, []interface{}{1})
@@ -770,6 +770,15 @@ func TestFlavorInterpolatorsUsePresets(t *testing.T) {
 		got, err := in.Interpolate(sql, []interface{}{1}, flavor)
 		a.NilError(err)
 		a.Equal(got, want)
+	}
+}
+
+func TestInterpolateUnsupportedFlavor(t *testing.T) {
+	for _, flavor := range []Flavor{invalidFlavor, Flavor(-1), Flavor(1000)} {
+		_, err := flavor.Interpolate("SELECT ?", []interface{}{1})
+		if !errors.Is(err, ErrInterpolateNotImplemented) {
+			t.Fatalf("flavor %d: unexpected error: %v", flavor, err)
+		}
 	}
 }
 
