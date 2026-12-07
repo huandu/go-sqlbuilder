@@ -760,7 +760,7 @@ func TestFlavorInterpolatorsUsePresets(t *testing.T) {
 			sql = "SELECT :1"
 		}
 
-		a.Assert(int(flavor) < len(flavorInterpolators))
+		a.Assert(flavor < maxFlavor)
 		in := flavorInterpolators[flavor]
 		a.Assert(in != nil)
 
@@ -779,6 +779,17 @@ func TestInterpolateUnsupportedFlavor(t *testing.T) {
 		if !errors.Is(err, ErrInterpolateNotImplemented) {
 			t.Fatalf("flavor %d: unexpected error: %v", flavor, err)
 		}
+	}
+}
+
+func TestFlavorInterpolateWithNilInterpolator(t *testing.T) {
+	saved := flavorInterpolators[MySQL]
+	flavorInterpolators[MySQL] = nil
+	defer func() { flavorInterpolators[MySQL] = saved }()
+
+	_, err := MySQL.Interpolate("SELECT ?", []interface{}{1})
+	if !errors.Is(err, ErrInterpolateNotImplemented) {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }
 

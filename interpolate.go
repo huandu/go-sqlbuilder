@@ -21,10 +21,15 @@ import (
 type InterpolatePlaceholder int
 
 const (
+	// InterpolateNoPlaceholder disables placeholder recognition.
 	InterpolateNoPlaceholder InterpolatePlaceholder = iota
+	// InterpolateQuestionMark recognizes sequential "?" placeholders.
 	InterpolateQuestionMark
+	// InterpolateDollarNumber recognizes numbered "$1" placeholders.
 	InterpolateDollarNumber
+	// InterpolateAtNumber recognizes numbered "@p1" placeholders.
 	InterpolateAtNumber
+	// InterpolateColonNumber recognizes numbered ":1" placeholders.
 	InterpolateColonNumber
 )
 
@@ -32,21 +37,40 @@ const (
 // Interpolator. It is defined in this package so callers do not need to know
 // about the internal lexer.
 type InterpolateConfig struct {
-	Placeholder           InterpolatePlaceholder
-	HashComment           bool
+	// Placeholder selects the parameter syntax to look for.
+	Placeholder InterpolatePlaceholder
+
+	// HashComment enables "#" line comments.
+	HashComment bool
+	// HashCommentNeedsSpace requires a space or "!" after "#" for a comment.
 	HashCommentNeedsSpace bool
+	// DashCommentNeedsSpace requires whitespace, a control character or end of
+	// line after "--" for a comment.
 	DashCommentNeedsSpace bool
-	SlashSlashComment     bool
-	BraceComment          bool
-	LineCommentEndsOnCR   bool
-	BlockCommentNested    bool
-	ExecutableComment     bool
-	BackslashEscape       bool
-	BacktickIdent         bool
-	BracketIdent          bool
-	DollarQuote           bool
-	EscapeStringPrefix    bool
-	OracleAltQuote        bool
+	// SlashSlashComment enables "//" line comments.
+	SlashSlashComment bool
+	// BraceComment enables "{ ... }" comments.
+	BraceComment bool
+	// LineCommentEndsOnCR treats a carriage return as a line comment terminator.
+	LineCommentEndsOnCR bool
+	// BlockCommentNested enables nested "/* ... */" comments.
+	BlockCommentNested bool
+	// ExecutableComment treats "/*! ... */" as code rather than as a comment.
+	ExecutableComment bool
+
+	// BackslashEscape treats backslash as an escape inside quoted strings.
+	BackslashEscape bool
+	// BacktickIdent treats "`...`" as a quoted identifier.
+	BacktickIdent bool
+	// BracketIdent treats "[...]" as a quoted identifier.
+	BracketIdent bool
+	// DollarQuote enables "$tag$...$tag$" quoted strings.
+	DollarQuote bool
+	// EscapeStringPrefix enables PostgreSQL E'...' strings, in which backslash
+	// escapes are recognized.
+	EscapeStringPrefix bool
+	// OracleAltQuote enables Oracle q'...' alternative quoted strings.
+	OracleAltQuote bool
 }
 
 func toLexerPlaceholder(p InterpolatePlaceholder) lexer.PlaceholderStyle {
