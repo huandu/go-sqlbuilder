@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -718,34 +719,32 @@ func TestInterpolateExecutableCommentMissingArgs(t *testing.T) {
 	}
 }
 
-func TestInterpolatorWithCustomDialect(t *testing.T) {
+func TestInterpolatorWithCustomConfig(t *testing.T) {
 	a := assert.New(t)
 
-	// MySQL does not use bracket identifiers by default. Enable them for SQL
-	// that happens to use SQL Server style brackets with MySQL placeholders.
-	d := InterpolateDialectForFlavor(MySQL)
-	d.BracketIdent = true
-	in := NewInterpolator(MySQL, d)
+	// MySQL does not use bracket identifiers by default. Enable them in a
+	// custom config for SQL that uses SQL Server style brackets.
+	in := NewInterpolator(InterpolateConfig{
+		Placeholder:  InterpolateQuestionMark,
+		BracketIdent: true,
+	})
 
-	query, err := in.Interpolate("SELECT [a?], ?", []interface{}{1})
+	query, err := in.Interpolate("SELECT [a?], ?", []interface{}{1}, MySQL)
 	a.NilError(err)
 	a.Equal("SELECT [a?], 1", query)
+
+	// The same dialect can be reused with a different flavor for value encoding.
+	query, err = in.Interpolate("SELECT [a?], ?", []interface{}{"x"}, SQLite)
+	a.NilError(err)
+	a.Equal("SELECT [a?], 'x'", query)
 
 	// With the default MySQL dialect the same ? is treated as a placeholder.
 	query, err = MySQL.Interpolate("SELECT [a?], ?", []interface{}{1, 2})
 	a.NilError(err)
 	a.Equal("SELECT [a1], 2", query)
-
-	// Presto keeps brackets free for array subscripts even though SQLite
-	// treats them as identifiers. Callers can opt in for custom SQL.
-	presto := InterpolateDialectForFlavor(Presto)
-	presto.BracketIdent = false
-	query, err = NewInterpolator(Presto, presto).Interpolate("SELECT ARRAY[?, ?][?]", []interface{}{1, 2, 1})
-	a.NilError(err)
-	a.Equal("SELECT ARRAY[1, 2][1]", query)
 }
 
-func TestInterpolateDialectForFlavor(t *testing.T) {
+func TestFlavorInterpolatorsUsePresets(t *testing.T) {
 	a := assert.New(t)
 	flavors := []Flavor{MySQL, PostgreSQL, SQLite, SQLServer, CQL, ClickHouse, Presto, Oracle, Informix, Doris}
 
@@ -761,18 +760,60 @@ func TestInterpolateDialectForFlavor(t *testing.T) {
 			sql = "SELECT :1"
 		}
 
+		in, ok := flavorInterpolators[flavor]
+		a.Assert(ok)
+		a.Assert(in != nil)
+
 		want, err := flavor.Interpolate(sql, []interface{}{1})
 		a.NilError(err)
 
-		got, err := NewInterpolator(flavor, InterpolateDialectForFlavor(flavor)).Interpolate(sql, []interface{}{1})
+		got, err := in.Interpolate(sql, []interface{}{1}, flavor)
 		a.NilError(err)
 		a.Equal(got, want)
 	}
 }
 
 func TestInterpolatorWithoutPlaceholder(t *testing.T) {
-	_, err := NewInterpolator(MySQL, InterpolateDialect{}).Interpolate("SELECT 1", nil)
+	_, err := NewInterpolator(InterpolateConfig{}).Interpolate("SELECT 1", nil, MySQL)
 	if !errors.Is(err, ErrInterpolateNotImplemented) {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestInterpolatorConcurrentUse(t *testing.T) {
+	a := assert.New(t)
+	in := NewInterpolator(InterpolateConfig{
+		Placeholder:  InterpolateQuestionMark,
+		BracketIdent: true,
+	})
+
+	const goroutines = 16
+	errs := make(chan error, goroutines)
+	var wg sync.WaitGroup
+
+	for i := 0; i < goroutines; i++ {
+		wg.Add(1)
+
+		go func(n int) {
+			defer wg.Done()
+
+			got, err := in.Interpolate("SELECT [a?], ?", []interface{}{n}, MySQL)
+			if err != nil {
+				errs <- err
+				return
+			}
+
+			want := fmt.Sprintf("SELECT [a?], %d", n)
+			if got != want {
+				errs <- fmt.Errorf("unexpected query: got %q, want %q", got, want)
+			}
+		}(i)
+	}
+
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		a.NilError(err)
 	}
 }

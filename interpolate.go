@@ -17,129 +17,181 @@ import (
 	"github.com/huandu/go-sqlbuilder/internal/lexer"
 )
 
-// InterpolateDialect describes the lexical rules used to locate placeholders.
-// It aliases the internal lexer dialect so callers can adjust every rule.
-type InterpolateDialect = lexer.Dialect
-
 // InterpolatePlaceholder is the placeholder syntax recognized by an Interpolator.
-type InterpolatePlaceholder = lexer.PlaceholderStyle
+type InterpolatePlaceholder int
 
-// Placeholder styles accepted by InterpolateDialect.
 const (
-	InterpolateNoPlaceholder = lexer.NoPlaceholder
-	InterpolateQuestionMark  = lexer.QuestionMark
-	InterpolateDollarNumber  = lexer.DollarNumber
-	InterpolateAtNumber      = lexer.AtNumber
-	InterpolateColonNumber   = lexer.ColonNumber
+	InterpolateNoPlaceholder InterpolatePlaceholder = iota
+	InterpolateQuestionMark
+	InterpolateDollarNumber
+	InterpolateAtNumber
+	InterpolateColonNumber
 )
 
-// InterpolateDialectForFlavor returns the default dialect used by f.Interpolate.
-// The result can be tweaked and passed to NewInterpolator.
-func InterpolateDialectForFlavor(flavor Flavor) InterpolateDialect {
-	switch flavor {
-	case MySQL, Doris:
-		return InterpolateDialect{
-			Placeholder:           InterpolateQuestionMark,
-			HashComment:           true,
-			DashCommentNeedsSpace: true,
-			ExecutableComment:     true,
-			BackslashEscape:       true,
-			BacktickIdent:         true,
-		}
+// InterpolateConfig contains every settable lexical rule used by an
+// Interpolator. It is defined in this package so callers do not need to know
+// about the internal lexer.
+type InterpolateConfig struct {
+	Placeholder           InterpolatePlaceholder
+	HashComment           bool
+	HashCommentNeedsSpace bool
+	DashCommentNeedsSpace bool
+	SlashSlashComment     bool
+	BraceComment          bool
+	LineCommentEndsOnCR   bool
+	BlockCommentNested    bool
+	ExecutableComment     bool
+	BackslashEscape       bool
+	BacktickIdent         bool
+	BracketIdent          bool
+	DollarQuote           bool
+	EscapeStringPrefix    bool
+	OracleAltQuote        bool
+}
 
-	case PostgreSQL:
-		return InterpolateDialect{
-			Placeholder:        InterpolateDollarNumber,
-			BlockCommentNested: true,
-			DollarQuote:        true,
-			EscapeStringPrefix: true,
-		}
-
-	case SQLServer:
-		return InterpolateDialect{
-			Placeholder:        InterpolateAtNumber,
-			BlockCommentNested: true,
-			BracketIdent:       true,
-		}
-
-	case Oracle:
-		return InterpolateDialect{
-			Placeholder:    InterpolateColonNumber,
-			OracleAltQuote: true,
-		}
-
-	case ClickHouse:
-		return InterpolateDialect{
-			Placeholder:           InterpolateQuestionMark,
-			HashComment:           true,
-			HashCommentNeedsSpace: true,
-			SlashSlashComment:     true,
-			BlockCommentNested:    true,
-			BackslashEscape:       true,
-			BacktickIdent:         true,
-		}
-
-	case SQLite:
-		// SQLite also accepts [name] as a quoted identifier.
-		return InterpolateDialect{
-			Placeholder:   InterpolateQuestionMark,
-			BacktickIdent: true,
-			BracketIdent:  true,
-		}
-
-	case Presto:
-		return InterpolateDialect{
-			Placeholder:   InterpolateQuestionMark,
-			BacktickIdent: true,
-		}
-
-	case CQL:
-		// CQL supports both '...' and $$...$$ string literals.
-		return InterpolateDialect{
-			Placeholder:         InterpolateQuestionMark,
-			SlashSlashComment:   true,
-			LineCommentEndsOnCR: true,
-			BacktickIdent:       true,
-			DollarQuote:         true,
-		}
-
-	case Informix:
-		return InterpolateDialect{
-			Placeholder:   InterpolateQuestionMark,
-			BraceComment:  true,
-			BacktickIdent: true,
-		}
+func toLexerPlaceholder(p InterpolatePlaceholder) lexer.PlaceholderStyle {
+	switch p {
+	case InterpolateQuestionMark:
+		return lexer.QuestionMark
+	case InterpolateDollarNumber:
+		return lexer.DollarNumber
+	case InterpolateAtNumber:
+		return lexer.AtNumber
+	case InterpolateColonNumber:
+		return lexer.ColonNumber
 	}
 
-	return InterpolateDialect{}
+	return lexer.NoPlaceholder
 }
 
-// Interpolator interpolates arguments into SQL. Flavor controls how values are
-// encoded, while Dialect controls how placeholders, quoted regions and
-// comments are found.
+func (c InterpolateConfig) lexerDialect() lexer.Dialect {
+	return lexer.Dialect{
+		Placeholder:           toLexerPlaceholder(c.Placeholder),
+		HashComment:           c.HashComment,
+		HashCommentNeedsSpace: c.HashCommentNeedsSpace,
+		DashCommentNeedsSpace: c.DashCommentNeedsSpace,
+		SlashSlashComment:     c.SlashSlashComment,
+		BraceComment:          c.BraceComment,
+		LineCommentEndsOnCR:   c.LineCommentEndsOnCR,
+		BlockCommentNested:    c.BlockCommentNested,
+		ExecutableComment:     c.ExecutableComment,
+		BackslashEscape:       c.BackslashEscape,
+		BacktickIdent:         c.BacktickIdent,
+		BracketIdent:          c.BracketIdent,
+		DollarQuote:           c.DollarQuote,
+		EscapeStringPrefix:    c.EscapeStringPrefix,
+		OracleAltQuote:        c.OracleAltQuote,
+	}
+}
+
+// Interpolator is an immutable interpolation dialect. It holds only lexical
+// rules and is safe for concurrent use by multiple goroutines.
 type Interpolator struct {
-	Flavor  Flavor
-	Dialect InterpolateDialect
+	dialect lexer.Dialect
 }
 
-// NewInterpolator creates an Interpolator with explicit value and lexical
-// rules. InterpolateDialectForFlavor is a convenient starting point when only
-// a few rules need to change.
-func NewInterpolator(flavor Flavor, dialect InterpolateDialect) *Interpolator {
-	return &Interpolator{Flavor: flavor, Dialect: dialect}
+// NewInterpolator creates a reusable Interpolator from config. The returned
+// value holds no flavor-specific state; Flavor is supplied only when values
+// are interpolated, where it controls value encoding.
+func NewInterpolator(config InterpolateConfig) *Interpolator {
+	return &Interpolator{dialect: config.lexerDialect()}
 }
 
 // Interpolate replaces every placeholder in sql with the encoded value of the
-// corresponding argument.
-func (in *Interpolator) Interpolate(sql string, args []interface{}) (string, error) {
-	return interpolateSQL(sql, args, in.Flavor, in.Dialect)
+// corresponding argument. flavor controls value encoding only; lexical rules
+// come from the config passed to NewInterpolator.
+func (in *Interpolator) Interpolate(sql string, args []interface{}, flavor Flavor) (string, error) {
+	if in == nil {
+		return "", ErrInterpolateNotImplemented
+	}
+
+	return interpolateSQL(sql, args, flavor, in.dialect)
 }
+
+// Preset configs used by Flavor.Interpolate. Each flavor gets its own
+// Interpolator at package initialization; these values are unexported and
+// never modified afterwards.
+var flavorInterpolateConfigs = map[Flavor]InterpolateConfig{
+	MySQL: {
+		Placeholder:           InterpolateQuestionMark,
+		HashComment:           true,
+		DashCommentNeedsSpace: true,
+		ExecutableComment:     true,
+		BackslashEscape:       true,
+		BacktickIdent:         true,
+	},
+	Doris: {
+		Placeholder:           InterpolateQuestionMark,
+		HashComment:           true,
+		DashCommentNeedsSpace: true,
+		ExecutableComment:     true,
+		BackslashEscape:       true,
+		BacktickIdent:         true,
+	},
+	PostgreSQL: {
+		Placeholder:        InterpolateDollarNumber,
+		BlockCommentNested: true,
+		DollarQuote:        true,
+		EscapeStringPrefix: true,
+	},
+	SQLServer: {
+		Placeholder:        InterpolateAtNumber,
+		BlockCommentNested: true,
+		BracketIdent:       true,
+	},
+	Oracle: {
+		Placeholder:    InterpolateColonNumber,
+		OracleAltQuote: true,
+	},
+	ClickHouse: {
+		Placeholder:           InterpolateQuestionMark,
+		HashComment:           true,
+		HashCommentNeedsSpace: true,
+		SlashSlashComment:     true,
+		BlockCommentNested:    true,
+		BackslashEscape:       true,
+		BacktickIdent:         true,
+	},
+	// SQLite also accepts [name] as a quoted identifier.
+	SQLite: {
+		Placeholder:   InterpolateQuestionMark,
+		BacktickIdent: true,
+		BracketIdent:  true,
+	},
+	Presto: {
+		Placeholder:   InterpolateQuestionMark,
+		BacktickIdent: true,
+	},
+	// CQL supports both '...' and $$...$$ string literals.
+	CQL: {
+		Placeholder:         InterpolateQuestionMark,
+		SlashSlashComment:   true,
+		LineCommentEndsOnCR: true,
+		BacktickIdent:       true,
+		DollarQuote:         true,
+	},
+	Informix: {
+		Placeholder:   InterpolateQuestionMark,
+		BraceComment:  true,
+		BacktickIdent: true,
+	},
+}
+
+var flavorInterpolators = func() map[Flavor]*Interpolator {
+	m := make(map[Flavor]*Interpolator, len(flavorInterpolateConfigs))
+
+	for flavor, config := range flavorInterpolateConfigs {
+		m[flavor] = NewInterpolator(config)
+	}
+
+	return m
+}()
 
 // interpolateSQL replaces every placeholder token found by the lexer with the
 // encoded value of the corresponding argument. All other tokens are copied
 // verbatim. Value encoding is deliberately kept independent from tokenizing.
-func interpolateSQL(query string, args []interface{}, flavor Flavor, d InterpolateDialect) (string, error) {
-	if d.Placeholder == InterpolateNoPlaceholder {
+func interpolateSQL(query string, args []interface{}, flavor Flavor, d lexer.Dialect) (string, error) {
+	if d.Placeholder == lexer.NoPlaceholder {
 		return "", ErrInterpolateNotImplemented
 	}
 

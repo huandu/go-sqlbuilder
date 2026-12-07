@@ -78,13 +78,19 @@ func (f Flavor) String() string {
 //
 // Interpolation follows each dialect's default string and identifier syntax on a best-effort basis.
 // It does not model non-default server settings or every edge-case syntax; for instance, PostgreSQL
-// strings are scanned assuming standard_conforming_strings is on. To handle a custom setup, use
-// NewInterpolator with a modified InterpolateDialectForFlavor.
+// strings are scanned assuming standard_conforming_strings is on. To handle a custom setup, create
+// an Interpolator from a custom InterpolateConfig and pass the desired Flavor to its Interpolate
+// method for value encoding.
 //
 // If there are some args missing in sql, e.g. the number of placeholders are larger than len(args),
 // returns ErrMissingArgs error.
 func (f Flavor) Interpolate(sql string, args []interface{}) (string, error) {
-	return NewInterpolator(f, InterpolateDialectForFlavor(f)).Interpolate(sql, args)
+	in, ok := flavorInterpolators[f]
+	if !ok {
+		return "", ErrInterpolateNotImplemented
+	}
+
+	return in.Interpolate(sql, args, f)
 }
 
 // NewCreateTableBuilder creates a new CREATE TABLE builder with flavor.
