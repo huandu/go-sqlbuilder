@@ -63,7 +63,15 @@ func dialectForFlavor(flavor Flavor) lexer.Dialect {
 			BacktickIdent:         true,
 		}
 
-	case SQLite, Presto:
+	case SQLite:
+		// SQLite also accepts [name] as a quoted identifier.
+		return lexer.Dialect{
+			Placeholder:   lexer.QuestionMark,
+			BacktickIdent: true,
+			BracketIdent:  true,
+		}
+
+	case Presto:
 		return lexer.Dialect{
 			Placeholder:   lexer.QuestionMark,
 			BacktickIdent: true,

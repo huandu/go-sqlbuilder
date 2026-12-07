@@ -61,7 +61,7 @@ var (
 		BackslashEscape:       true,
 		BacktickIdent:         true,
 	}
-	sqliteDialect     = Dialect{Placeholder: QuestionMark, BacktickIdent: true}
+	sqliteDialect     = Dialect{Placeholder: QuestionMark, BacktickIdent: true, BracketIdent: true}
 	pgDialect         = Dialect{Placeholder: DollarNumber, BlockCommentNested: true, PGStyle: true}
 	ssDialect         = Dialect{Placeholder: AtNumber, BlockCommentNested: true, BracketIdent: true}
 	oracleDialect     = Dialect{Placeholder: ColonNumber, OracleAltQuote: true}
@@ -186,11 +186,13 @@ func TestSQLiteBackslashAndQuotedColumns(t *testing.T) {
 		{Placeholder, "?"},
 	})
 
-	checkTokens(t, "SELECT `a?`, \"b?\", ?", sqliteDialect, []wantToken{
+	checkTokens(t, "SELECT `a?`, \"b?\", [c'?], ?", sqliteDialect, []wantToken{
 		{Text, "SELECT "},
 		{Quoted, "`a?`"},
 		{Text, ", "},
 		{Quoted, `"b?"`},
+		{Text, ", "},
+		{Quoted, "[c'?]"},
 		{Text, ", "},
 		{Placeholder, "?"},
 	})

@@ -690,6 +690,9 @@ func TestInterpolateSkipsComments(t *testing.T) {
 		{Oracle, "SELECT q'", nil, "SELECT q'"},
 		{Oracle, "SELECT q'[", nil, "SELECT q'["},
 		{SQLServer, "SELECT [a@p1], @p2", []interface{}{1, 2}, "SELECT [a@p1], 2"},
+		{SQLite, "SELECT [a?], ?", []interface{}{1}, "SELECT [a?], 1"},
+		{SQLite, "SELECT [owner's name], [a--b], [c/*d], ?", []interface{}{1}, "SELECT [owner's name], [a--b], [c/*d], 1"},
+		{Presto, "SELECT ARRAY[?, ?][?]", []interface{}{1, 2, 1}, "SELECT ARRAY[1, 2][1]"},
 	}
 
 	for _, tc := range cases {
