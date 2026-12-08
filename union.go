@@ -249,6 +249,8 @@ func (ub *UnionBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{}
 		ub.injection.WriteTo(buf, unionMarkerAfterOrderBy)
 	}
 
+	// Some flavors support OFFSET without LIMIT.
+	paginationStart := buf.Len()
 	switch flavor {
 	case MySQL, SQLite, ClickHouse:
 		if len(ub.limitVar) > 0 {
@@ -360,7 +362,7 @@ func (ub *UnionBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{}
 		}
 	}
 
-	if len(ub.limitVar) > 0 {
+	if buf.Len() > paginationStart {
 		ub.injection.WriteTo(buf, unionMarkerAfterLimit)
 	}
 

@@ -74,6 +74,10 @@ func (sb *stringBuilder) Write(data []byte) (int, error) {
 	return sb.builder.Write(data)
 }
 
+func (sb *stringBuilder) Len() int {
+	return sb.builder.Len()
+}
+
 func (sb *stringBuilder) String() string {
 	return sb.builder.String()
 }

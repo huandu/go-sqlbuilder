@@ -578,3 +578,18 @@ func TestSelectBuilder_OrderByAscDesc(t *testing.T) {
 	sql, _ = sb.Build()
 	a.Equal("SELECT u.id, u.name, o.total FROM users u JOIN orders o ON u.id = o.user_id ORDER BY o.total DESC, u.name ASC", sql)
 }
+
+func TestSelectBuilderSQLAfterOffset(t *testing.T) {
+	a := assert.New(t)
+	sb := Select("id").From("items").OrderBy("id").Offset(5)
+	sb.SQL("FETCH NEXT " + sb.Var(10) + " ROWS ONLY")
+
+	sql, args := sb.BuildWithFlavor(PostgreSQL)
+	a.Equal(sql, "SELECT id FROM items ORDER BY id OFFSET $1 FETCH NEXT $2 ROWS ONLY")
+	a.Equal(args, []interface{}{5, 10})
+
+	// MySQL ignores OFFSET without LIMIT, including its attached SQL.
+	sql, args = sb.BuildWithFlavor(MySQL)
+	a.Equal(sql, "SELECT id FROM items ORDER BY id")
+	a.Equal(len(args), 0)
+}
