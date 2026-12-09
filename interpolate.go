@@ -506,8 +506,9 @@ func appendHex(buf, v []byte) []byte {
 func quoteStringValue(buf []byte, s string, flavor Flavor) []byte {
 	// These dialects follow the SQL standard for string literals. A backslash
 	// is an ordinary character, so quotes must be escaped by doubling them and
-	// all other input bytes must be preserved literally.
-	if flavor == SQLServer || flavor == Oracle || flavor == Presto || flavor == Informix {
+	// all other input bytes must be preserved literally. CQL string literals
+	// use the same rule.
+	if flavor == SQLServer || flavor == Oracle || flavor == Presto || flavor == Informix || flavor == CQL {
 		if flavor == SQLServer {
 			buf = append(buf, 'N')
 		}
@@ -584,7 +585,7 @@ func quoteStringValue(buf []byte, s string, flavor Flavor) []byte {
 			}
 		case '\'':
 			switch flavor {
-			case SQLite, CQL:
+			case SQLite:
 				buf = append(buf, "''"...)
 			default:
 				buf = append(buf, `\'`...)
