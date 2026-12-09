@@ -263,3 +263,17 @@ func TestUnionBuilderClone(t *testing.T) {
 	clone.Asc().Limit(10)
 	a.NotEqual(ub.String(), clone.String())
 }
+
+func TestUnionBuilderSQLAfterOffset(t *testing.T) {
+	a := assert.New(t)
+	ub := UnionAll(Select("id").From("a"), Select("id").From("b")).OrderBy("id").Offset(0)
+	ub.SQL("FETCH NEXT " + ub.Var(10) + " ROWS ONLY")
+
+	sql, args := ub.BuildWithFlavor(SQLServer)
+	a.Equal(sql, "(SELECT id FROM a) UNION ALL (SELECT id FROM b) ORDER BY id OFFSET @p1 ROWS FETCH NEXT @p2 ROWS ONLY")
+	a.Equal(args, []interface{}{0, 10})
+
+	sql, args = ub.BuildWithFlavor(SQLite)
+	a.Equal(sql, "SELECT id FROM a UNION ALL SELECT id FROM b ORDER BY id")
+	a.Equal(len(args), 0)
+}
