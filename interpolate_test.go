@@ -173,7 +173,7 @@ func TestFlavorInterpolate(t *testing.T) {
 		{
 			CQL,
 			"SELECT * FROM `a?` WHERE name = \"?\" AND state IN (?, '?', ?, ?, ?, ?, ?)", []interface{}{"\r\n\b\t\x1a\x00\\\"'", uint(42), uint8(8), uint16(16), uint32(32), uint64(64), "useless"},
-			"SELECT * FROM `a?` WHERE name = \"?\" AND state IN ('\\r\\n\\b\\t\\Z\\0\\\\\\\"''', '?', 42, 8, 16, 32, 64)", nil,
+			"SELECT * FROM `a?` WHERE name = \"?\" AND state IN ('\r\n\b\t\x1a\x00\\\"''', '?', 42, 8, 16, 32, 64)", nil,
 		},
 		{
 			CQL,
@@ -494,6 +494,30 @@ func TestInterpolateBackslashInStandardStrings(t *testing.T) {
 			if query != tc.expected {
 				t.Fatalf("unexpected query: got %q, want %q", query, tc.expected)
 			}
+		})
+	}
+}
+
+func TestCQLInterpolateStringLiterals(t *testing.T) {
+	// A CQL string literal has no backslash escapes. The only escape is a
+	// doubled single quote, so every other character must be written as is.
+	cases := []struct {
+		value    string
+		expected string
+	}{
+		{`C:\temp\new`, `SELECT 'C:\temp\new'`},
+		{"line1\nline2\tend", "SELECT 'line1\nline2\tend'"},
+		{`say "hi"`, `SELECT 'say "hi"'`},
+		{"\r\b\x1a\x00", "SELECT '\r\b\x1a\x00'"},
+		{"it's", `SELECT 'it''s'`},
+	}
+
+	for _, tc := range cases {
+		t.Run(strconv.Quote(tc.value), func(t *testing.T) {
+			a := assert.New(t)
+			query, err := CQL.Interpolate("SELECT ?", []interface{}{tc.value})
+			a.NilError(err)
+			a.Equal(query, tc.expected)
 		})
 	}
 }
