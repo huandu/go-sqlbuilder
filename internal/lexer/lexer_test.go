@@ -66,9 +66,15 @@ var (
 		Placeholder:        DollarNumber,
 		BlockCommentNested: true,
 		DollarQuote:        true,
+		DollarQuoteTag:     true,
 		EscapeStringPrefix: true,
 	}
-	ssDialect         = Dialect{Placeholder: AtNumber, BlockCommentNested: true, BracketIdent: true}
+	ssDialect = Dialect{
+		Placeholder:             AtNumber,
+		BlockCommentNested:      true,
+		BracketIdent:            true,
+		BracketIdentDoubleClose: true,
+	}
 	oracleDialect     = Dialect{Placeholder: ColonNumber, OracleAltQuote: true}
 	clickhouseDialect = Dialect{
 		Placeholder:           QuestionMark,
@@ -83,13 +89,11 @@ var (
 		Placeholder:         QuestionMark,
 		SlashSlashComment:   true,
 		LineCommentEndsOnCR: true,
-		BacktickIdent:       true,
 		DollarQuote:         true,
 	}
 	informixDialect = Dialect{
-		Placeholder:   QuestionMark,
-		BraceComment:  true,
-		BacktickIdent: true,
+		Placeholder:  QuestionMark,
+		BraceComment: true,
 	}
 )
 
@@ -495,5 +499,58 @@ func FuzzScannerNeverPanics(f *testing.F) {
 				t.Fatalf("dialect %d: unclosed input at offset %d", dialectIndex, covered)
 			}
 		}
+	})
+}
+
+func TestDialectConfigurableQuotedRegions(t *testing.T) {
+	// Untagged "$$" needs only DollarQuote; tagged "$tag$" needs DollarQuoteTag.
+	untagged := Dialect{Placeholder: QuestionMark, DollarQuote: true}
+	checkTokens(t, "SELECT $$a?$$, ?", &untagged, []wantToken{
+		{Text, "SELECT "},
+		{Quoted, "$$a?$$"},
+		{Text, ", "},
+		{Placeholder, "?"},
+	})
+	checkTokens(t, "SELECT $tag$a?$tag$, ?", &untagged, []wantToken{
+		{Text, "SELECT $tag$a"},
+		{Placeholder, "?"},
+		{Text, "$tag$, "},
+		{Placeholder, "?"},
+	})
+
+	tagged := Dialect{Placeholder: QuestionMark, DollarQuote: true, DollarQuoteTag: true}
+	checkTokens(t, "SELECT $tag$a?$tag$, ?", &tagged, []wantToken{
+		{Text, "SELECT "},
+		{Quoted, "$tag$a?$tag$"},
+		{Text, ", "},
+		{Placeholder, "?"},
+	})
+
+	// Bracket identifiers close at the first "]" unless double-close is enabled.
+	single := Dialect{Placeholder: QuestionMark, BracketIdent: true}
+	checkTokens(t, "SELECT [a]]b?], ?", &single, []wantToken{
+		{Text, "SELECT "},
+		{Quoted, "[a]"},
+		{Text, "]b"},
+		{Placeholder, "?"},
+		{Text, "], "},
+		{Placeholder, "?"},
+	})
+
+	double := Dialect{Placeholder: QuestionMark, BracketIdent: true, BracketIdentDoubleClose: true}
+	checkTokens(t, "SELECT [a]]b?], ?", &double, []wantToken{
+		{Text, "SELECT "},
+		{Quoted, "[a]]b?]"},
+		{Text, ", "},
+		{Placeholder, "?"},
+	})
+
+	// Backticks are ordinary text unless BacktickIdent is enabled.
+	plain := Dialect{Placeholder: QuestionMark}
+	checkTokens(t, "SELECT `a?`, ?", &plain, []wantToken{
+		{Text, "SELECT `a"},
+		{Placeholder, "?"},
+		{Text, "`, "},
+		{Placeholder, "?"},
 	})
 }

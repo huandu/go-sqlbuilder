@@ -86,7 +86,7 @@ func TestFlavorInterpolate(t *testing.T) {
 		{
 			PostgreSQL,
 			"SELECT * FROM $abc$$1$abc$1$1 WHERE name = \"$1\" AND state IN ($2, '$1', $3, $6, $5, $4, $2) $3", []interface{}{"\r\n\b\t\x1a\x00\\\"'", uint(42), uint8(8), uint16(16), uint32(32), uint64(64), "useless"},
-			"SELECT * FROM $abc$$1$abc$1E'\\r\\n\\b\\t\\Z\\0\\\\\\\"\\'' WHERE name = \"$1\" AND state IN (42, '$1', 8, 64, 32, 16, 42) 8", nil,
+			"SELECT * FROM $abc$$1$abc$1E'\\r\\n\\b\\t\\x1a\\0\\\\\\\"\\'' WHERE name = \"$1\" AND state IN (42, '$1', 8, 64, 32, 16, 42) 8", nil,
 		},
 		{
 			PostgreSQL,
@@ -172,8 +172,8 @@ func TestFlavorInterpolate(t *testing.T) {
 		},
 		{
 			CQL,
-			"SELECT * FROM `a?` WHERE name = \"?\" AND state IN (?, '?', ?, ?, ?, ?, ?)", []interface{}{"\r\n\b\t\x1a\x00\\\"'", uint(42), uint8(8), uint16(16), uint32(32), uint64(64), "useless"},
-			"SELECT * FROM `a?` WHERE name = \"?\" AND state IN ('\\r\\n\\b\\t\\Z\\0\\\\\\\"''', '?', 42, 8, 16, 32, 64)", nil,
+			"SELECT * FROM \"a?\" WHERE name = \"?\" AND state IN (?, '?', ?, ?, ?, ?, ?)", []interface{}{"\r\n\b\t\x1a\x00\\\"'", uint(42), uint8(8), uint16(16), uint32(32), uint64(64), "useless"},
+			"SELECT * FROM \"a?\" WHERE name = \"?\" AND state IN ('\r\n\b\t\x1a\x00\\\"''', '?', 42, 8, 16, 32, 64)", nil,
 		},
 		{
 			CQL,
@@ -182,8 +182,8 @@ func TestFlavorInterpolate(t *testing.T) {
 		},
 		{
 			CQL,
-			"SELECT '''?', \"\"\"?\", `?`, '\\', \\?", []interface{}{CQL},
-			"SELECT '''?', \"\"\"?\", `?`, '\\', \\'CQL'", nil,
+			"SELECT '''?', \"\"\"?\", \"?\", '\\', \\?", []interface{}{CQL},
+			"SELECT '''?', \"\"\"?\", \"?\", '\\', \\'CQL'", nil,
 		},
 		{
 			CQL,
@@ -203,7 +203,7 @@ func TestFlavorInterpolate(t *testing.T) {
 		{
 			ClickHouse,
 			"SELECT * FROM `a?` WHERE name = \"?\" AND state IN (?, '?', ?, ?, ?, ?, ?)", []interface{}{"\r\n\b\t\x1a\x00\\\"'", uint(42), uint8(8), uint16(16), uint32(32), uint64(64), "useless"},
-			"SELECT * FROM `a?` WHERE name = \"?\" AND state IN ('\\r\\n\\b\\t\\Z\\0\\\\\\\"\\'', '?', 42, 8, 16, 32, 64)", nil,
+			"SELECT * FROM `a?` WHERE name = \"?\" AND state IN ('\\r\\n\\b\\t\\x1a\\0\\\\\\\"\\'', '?', 42, 8, 16, 32, 64)", nil,
 		},
 		{
 			ClickHouse,
@@ -247,8 +247,8 @@ func TestFlavorInterpolate(t *testing.T) {
 		},
 		{
 			Presto,
-			"SELECT * FROM `a?` WHERE name = \"?\" AND state IN (?, '?', ?, ?, ?, ?, ?)", []interface{}{"\r\n\b\t\x1a\x00\\\"'", uint(42), uint8(8), uint16(16), uint32(32), uint64(64), "useless"},
-			"SELECT * FROM `a?` WHERE name = \"?\" AND state IN ('\r\n\b\t\x1a\x00\\\"''', '?', 42, 8, 16, 32, 64)", nil,
+			"SELECT * FROM \"a?\" WHERE name = \"?\" AND state IN (?, '?', ?, ?, ?, ?, ?)", []interface{}{"\r\n\b\t\x1a\x00\\\"'", uint(42), uint8(8), uint16(16), uint32(32), uint64(64), "useless"},
+			"SELECT * FROM \"a?\" WHERE name = \"?\" AND state IN ('\r\n\b\t\x1a\x00\\\"''', '?', 42, 8, 16, 32, 64)", nil,
 		},
 		{
 			Presto,
@@ -257,8 +257,8 @@ func TestFlavorInterpolate(t *testing.T) {
 		},
 		{
 			Presto,
-			"SELECT '''?', \"\"\"?\", `?`, '\\', \\?", []interface{}{MySQL},
-			"SELECT '''?', \"\"\"?\", `?`, '\\', \\'MySQL'", nil,
+			"SELECT '''?', \"\"\"?\", \"?\", '\\', \\?", []interface{}{MySQL},
+			"SELECT '''?', \"\"\"?\", \"?\", '\\', \\'MySQL'", nil,
 		},
 		{
 			Presto,
@@ -333,8 +333,8 @@ func TestFlavorInterpolate(t *testing.T) {
 		},
 		{
 			Informix,
-			"SELECT * FROM `a?` WHERE name = \"?\" AND state IN (?, '?', ?, ?, ?, ?, ?)", []interface{}{"\r\n\b\t\x1a\x00\\\"'", uint(42), uint8(8), uint16(16), uint32(32), uint64(64), "useless"},
-			"SELECT * FROM `a?` WHERE name = \"?\" AND state IN ('\r\n\b\t\x1a\x00\\\"''', '?', 42, 8, 16, 32, 64)", nil,
+			"SELECT * FROM \"a?\" WHERE name = \"?\" AND state IN (?, '?', ?, ?, ?, ?, ?)", []interface{}{"\r\n\b\t\x1a\x00\\\"'", uint(42), uint8(8), uint16(16), uint32(32), uint64(64), "useless"},
+			"SELECT * FROM \"a?\" WHERE name = \"?\" AND state IN ('\r\n\b\t\x1a\x00\\\"''', '?', 42, 8, 16, 32, 64)", nil,
 		},
 		{
 			Informix,
@@ -344,8 +344,8 @@ func TestFlavorInterpolate(t *testing.T) {
 		},
 		{
 			Informix,
-			"SELECT '''?', \"\"\"?\", `?`, '\\', \\?", []interface{}{Informix},
-			"SELECT '''?', \"\"\"?\", `?`, '\\', \\'Informix'", nil,
+			"SELECT '''?', \"\"\"?\", \"?\", '\\', \\?", []interface{}{Informix},
+			"SELECT '''?', \"\"\"?\", \"?\", '\\', \\'Informix'", nil,
 		},
 		{
 			Informix,
@@ -838,4 +838,110 @@ func TestInterpolatorConcurrentUse(t *testing.T) {
 	for err := range errs {
 		a.NilError(err)
 	}
+}
+
+func TestInterpolationPresetDialectDifferences(t *testing.T) {
+	cases := []struct {
+		name   string
+		flavor Flavor
+		sql    string
+		args   []interface{}
+		want   string
+	}{
+		// CQL supports only untagged $$ strings, so $tag$ content is code.
+		{"cql tagged dollar quote is code", CQL, "SELECT $tag$a?$tag$, ?", []interface{}{1, 2}, "SELECT $tag$a1$tag$, 2"},
+		// PostgreSQL supports tagged dollar quotes, so their content is opaque.
+		{"pg tagged dollar quote is opaque", PostgreSQL, "SELECT $tag$a$1$tag$, $2", []interface{}{1, 2}, "SELECT $tag$a$1$tag$, 2"},
+		// Backticks are not identifiers in CQL, Presto or Informix.
+		{"cql backtick is code", CQL, "SELECT `a?`, ?", []interface{}{1, 2}, "SELECT `a1`, 2"},
+		{"presto backtick is code", Presto, "SELECT `a?`, ?", []interface{}{1, 2}, "SELECT `a1`, 2"},
+		{"informix backtick is code", Informix, "SELECT `a?`, ?", []interface{}{1, 2}, "SELECT `a1`, 2"},
+		// MySQL, Doris, ClickHouse and SQLite do use backtick identifiers.
+		{"mysql backtick is identifier", MySQL, "SELECT `a?`, ?", []interface{}{1}, "SELECT `a?`, 1"},
+		{"sqlite backtick is identifier", SQLite, "SELECT `a?`, ?", []interface{}{1}, "SELECT `a?`, 1"},
+		// SQLite bracket identifiers end at the first "]".
+		{"sqlite bracket single close", SQLite, "SELECT [a]]b?], ?", []interface{}{1, 2}, "SELECT [a]]b1], 2"},
+		// SQL Server treats "]]" as an escaped "]" inside bracket identifiers.
+		{"sqlserver bracket double close", SQLServer, "SELECT [a]]b@p1], @p2", []interface{}{1, 2}, "SELECT [a]]b@p1], 2"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			a := assert.New(t)
+			got, err := tc.flavor.Interpolate(tc.sql, tc.args)
+			a.NilError(err)
+			a.Equal(got, tc.want)
+		})
+	}
+}
+
+func TestCQLStringValuesUseStandardEscapes(t *testing.T) {
+	a := assert.New(t)
+
+	// CQL has no backslash escape syntax: single quotes are doubled and every
+	// other byte is kept verbatim, including backslashes and control bytes.
+	query, err := CQL.Interpolate("SELECT ?", []interface{}{"a\\b\nc\"d'e\x00\x1a"})
+	a.NilError(err)
+	a.Equal(query, "SELECT 'a\\b\nc\"d''e\x00\x1a'")
+
+	// A trailing backslash must not be doubled either.
+	query, err = CQL.Interpolate("SELECT ?", []interface{}{`C:\path\`})
+	a.NilError(err)
+	a.Equal(query, `SELECT 'C:\path\'`)
+}
+
+func TestCtrlZEscapeByFlavor(t *testing.T) {
+	cases := []struct {
+		flavor Flavor
+		sql    string
+		want   string
+	}{
+		{MySQL, "SELECT ?", `SELECT '\Z'`},
+		{Doris, "SELECT ?", `SELECT '\Z'`},
+		{PostgreSQL, "SELECT $1", `SELECT E'\x1a'`},
+		{ClickHouse, "SELECT ?", `SELECT '\x1a'`},
+		{SQLite, "SELECT ?", "SELECT '\x1a'"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.flavor.String(), func(t *testing.T) {
+			a := assert.New(t)
+			got, err := tc.flavor.Interpolate(tc.sql, []interface{}{"\x1a"})
+			a.NilError(err)
+			a.Equal(got, tc.want)
+		})
+	}
+}
+
+func TestInterpolatorLexerConfigFields(t *testing.T) {
+	a := assert.New(t)
+
+	// A custom config can opt into tagged dollar quotes.
+	in := NewInterpolator(&InterpolateConfig{
+		Placeholder:    InterpolateQuestionMark,
+		DollarQuote:    true,
+		DollarQuoteTag: true,
+	})
+	got, err := in.Interpolate("SELECT $tag$a?$tag$, ?", []interface{}{1}, MySQL)
+	a.NilError(err)
+	a.Equal(got, "SELECT $tag$a?$tag$, 1")
+
+	// A custom config can opt into SQL Server style bracket double-close.
+	in = NewInterpolator(&InterpolateConfig{
+		Placeholder:             InterpolateQuestionMark,
+		BracketIdent:            true,
+		BracketIdentDoubleClose: true,
+	})
+	got, err = in.Interpolate("SELECT [a]]b?], ?", []interface{}{1}, MySQL)
+	a.NilError(err)
+	a.Equal(got, "SELECT [a]]b?], 1")
+
+	// A custom config can opt into backtick identifiers for any flavor.
+	in = NewInterpolator(&InterpolateConfig{
+		Placeholder:   InterpolateQuestionMark,
+		BacktickIdent: true,
+	})
+	got, err = in.Interpolate("SELECT `a?`, ?", []interface{}{1}, CQL)
+	a.NilError(err)
+	a.Equal(got, "SELECT `a?`, 1")
 }

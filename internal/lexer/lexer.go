@@ -79,9 +79,17 @@ type Dialect struct {
 	BackslashEscape       bool
 	BacktickIdent         bool
 	BracketIdent          bool
-	DollarQuote           bool
-	EscapeStringPrefix    bool
-	OracleAltQuote        bool
+	// BracketIdentDoubleClose treats "]]" inside a bracket-quoted identifier
+	// as one escaped "]" rather than the end of the identifier followed by a
+	// second "]". SQL Server uses the doubled form; SQLite does not.
+	BracketIdentDoubleClose bool
+	DollarQuote             bool
+	// DollarQuoteTag enables tagged "$tag$...$tag$" strings in addition to
+	// untagged "$$...$$" strings. PostgreSQL supports both; CQL only supports
+	// the untagged form.
+	DollarQuoteTag     bool
+	EscapeStringPrefix bool
+	OracleAltQuote     bool
 }
 
 // Scanner walks a SQL query once and emits tokens covering the whole input.
@@ -391,7 +399,7 @@ func (s *Scanner) scanBracket() Token {
 			continue
 		}
 
-		if i+1 < len(s.sql) && s.sql[i+1] == ']' {
+		if s.d.BracketIdentDoubleClose && i+1 < len(s.sql) && s.sql[i+1] == ']' {
 			i += 2
 			continue
 		}
@@ -416,6 +424,10 @@ func (s *Scanner) scanDollarQuote() (Token, bool) {
 	}
 
 	if s.sql[i] != '$' {
+		if !s.d.DollarQuoteTag {
+			return Token{}, false
+		}
+
 		r, size := utf8.DecodeRuneInString(s.sql[i:])
 		if !unicode.IsLetter(r) && r != '_' {
 			return Token{}, false

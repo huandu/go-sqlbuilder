@@ -663,8 +663,11 @@ fmt.Println(err)
 
 ```go
 in := NewInterpolator(&InterpolateConfig{
-    Placeholder:  InterpolateQuestionMark,
-    BracketIdent: true, // treat [name] as a quoted identifier
+    Placeholder:             InterpolateQuestionMark,
+    BracketIdent:            true, // treat [name] as a quoted identifier
+    BracketIdentDoubleClose: true, // treat "]]" inside [name] as an escaped "]"
+    DollarQuote:             true, // treat $$...$$ as a quoted string
+    DollarQuoteTag:          true, // also treat $tag$...$tag$ as a quoted string
 })
 
 query, err := in.Interpolate("SELECT [a?], ?", []interface{}{1}, MySQL)
