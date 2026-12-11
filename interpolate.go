@@ -592,8 +592,10 @@ func quoteStringValue(buf []byte, s string, flavor Flavor) []byte {
 			case SQLite:
 				buf = append(buf, '\x1a')
 			// MySQL and Doris understand \Z as Ctrl-Z. PostgreSQL E-strings
-			// parse \Z as the letter Z, and ClickHouse has no \Z escape at all;
-			// both understand \x1a instead.
+			// parse \Z as the letter Z, and ClickHouse emits a literal backslash
+			// followed by Z; both understand \x1a instead. ClickHouse's \x
+			// consumes exactly two hex digits (verified on the official
+			// playground), so a following hex character cannot be swallowed.
 			case PostgreSQL, ClickHouse:
 				buf = append(buf, `\x1a`...)
 			default:
