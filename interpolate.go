@@ -64,8 +64,16 @@ type InterpolateConfig struct {
 	BacktickIdent bool
 	// BracketIdent treats "[...]" as a quoted identifier.
 	BracketIdent bool
-	// DollarQuote enables "$tag$...$tag$" quoted strings.
+	// BracketIdentDoubleClose treats "]]" inside a bracket-quoted identifier
+	// as one escaped "]" instead of the end of the identifier. SQL Server uses
+	// the doubled form; SQLite ends the identifier at the first "]".
+	BracketIdentDoubleClose bool
+	// DollarQuote enables untagged "$$...$$" quoted strings.
 	DollarQuote bool
+	// DollarQuoteTag enables tagged "$tag$...$tag$" quoted strings in addition
+	// to the untagged form. PostgreSQL supports tagged strings; CQL only
+	// supports "$$...$$".
+	DollarQuoteTag bool
 	// EscapeStringPrefix enables PostgreSQL E'...' strings, in which backslash
 	// escapes are recognized.
 	EscapeStringPrefix bool
@@ -90,21 +98,23 @@ func toLexerPlaceholder(p InterpolatePlaceholder) lexer.PlaceholderStyle {
 
 func (c *InterpolateConfig) lexerDialect() *lexer.Dialect {
 	return &lexer.Dialect{
-		Placeholder:           toLexerPlaceholder(c.Placeholder),
-		HashComment:           c.HashComment,
-		HashCommentNeedsSpace: c.HashCommentNeedsSpace,
-		DashCommentNeedsSpace: c.DashCommentNeedsSpace,
-		SlashSlashComment:     c.SlashSlashComment,
-		BraceComment:          c.BraceComment,
-		LineCommentEndsOnCR:   c.LineCommentEndsOnCR,
-		BlockCommentNested:    c.BlockCommentNested,
-		ExecutableComment:     c.ExecutableComment,
-		BackslashEscape:       c.BackslashEscape,
-		BacktickIdent:         c.BacktickIdent,
-		BracketIdent:          c.BracketIdent,
-		DollarQuote:           c.DollarQuote,
-		EscapeStringPrefix:    c.EscapeStringPrefix,
-		OracleAltQuote:        c.OracleAltQuote,
+		Placeholder:             toLexerPlaceholder(c.Placeholder),
+		HashComment:             c.HashComment,
+		HashCommentNeedsSpace:   c.HashCommentNeedsSpace,
+		DashCommentNeedsSpace:   c.DashCommentNeedsSpace,
+		SlashSlashComment:       c.SlashSlashComment,
+		BraceComment:            c.BraceComment,
+		LineCommentEndsOnCR:     c.LineCommentEndsOnCR,
+		BlockCommentNested:      c.BlockCommentNested,
+		ExecutableComment:       c.ExecutableComment,
+		BackslashEscape:         c.BackslashEscape,
+		BacktickIdent:           c.BacktickIdent,
+		BracketIdent:            c.BracketIdent,
+		BracketIdentDoubleClose: c.BracketIdentDoubleClose,
+		DollarQuote:             c.DollarQuote,
+		DollarQuoteTag:          c.DollarQuoteTag,
+		EscapeStringPrefix:      c.EscapeStringPrefix,
+		OracleAltQuote:          c.OracleAltQuote,
 	}
 }
 
@@ -167,12 +177,14 @@ var flavorInterpolateConfigs = []*InterpolateConfig{
 		Placeholder:        InterpolateDollarNumber,
 		BlockCommentNested: true,
 		DollarQuote:        true,
+		DollarQuoteTag:     true,
 		EscapeStringPrefix: true,
 	},
 	SQLServer: {
-		Placeholder:        InterpolateAtNumber,
-		BlockCommentNested: true,
-		BracketIdent:       true,
+		Placeholder:             InterpolateAtNumber,
+		BlockCommentNested:      true,
+		BracketIdent:            true,
+		BracketIdentDoubleClose: true,
 	},
 	Oracle: {
 		Placeholder:    InterpolateColonNumber,
@@ -187,28 +199,27 @@ var flavorInterpolateConfigs = []*InterpolateConfig{
 		BackslashEscape:       true,
 		BacktickIdent:         true,
 	},
-	// SQLite also accepts [name] as a quoted identifier.
+	// SQLite also accepts [name] as a quoted identifier. Its closing bracket
+	// is a single "]", not the doubled "]]" used by SQL Server.
 	SQLite: {
 		Placeholder:   InterpolateQuestionMark,
 		BacktickIdent: true,
 		BracketIdent:  true,
 	},
 	Presto: {
-		Placeholder:   InterpolateQuestionMark,
-		BacktickIdent: true,
+		Placeholder: InterpolateQuestionMark,
 	},
-	// CQL supports both '...' and $$...$$ string literals.
+	// CQL supports both '...' and $$...$$ string literals. It has no tagged
+	// dollar quotes and no backtick identifiers.
 	CQL: {
 		Placeholder:         InterpolateQuestionMark,
 		SlashSlashComment:   true,
 		LineCommentEndsOnCR: true,
-		BacktickIdent:       true,
 		DollarQuote:         true,
 	},
 	Informix: {
-		Placeholder:   InterpolateQuestionMark,
-		BraceComment:  true,
-		BacktickIdent: true,
+		Placeholder:  InterpolateQuestionMark,
+		BraceComment: true,
 	},
 }
 
@@ -506,8 +517,9 @@ func appendHex(buf, v []byte) []byte {
 func quoteStringValue(buf []byte, s string, flavor Flavor) []byte {
 	// These dialects follow the SQL standard for string literals. A backslash
 	// is an ordinary character, so quotes must be escaped by doubling them and
-	// all other input bytes must be preserved literally.
-	if flavor == SQLServer || flavor == Oracle || flavor == Presto || flavor == Informix {
+	// all other input bytes must be preserved literally. CQL belongs here too:
+	// it has no backslash escape syntax, only doubled single quotes.
+	if flavor == SQLServer || flavor == Oracle || flavor == Presto || flavor == Informix || flavor == CQL {
 		if flavor == SQLServer {
 			buf = append(buf, 'N')
 		}
@@ -579,12 +591,17 @@ func quoteStringValue(buf []byte, s string, flavor Flavor) []byte {
 			switch flavor {
 			case SQLite:
 				buf = append(buf, '\x1a')
+			// MySQL and Doris understand \Z as Ctrl-Z. PostgreSQL E-strings
+			// parse \Z as the letter Z, and ClickHouse has no \Z escape at all;
+			// both understand \x1a instead.
+			case PostgreSQL, ClickHouse:
+				buf = append(buf, `\x1a`...)
 			default:
 				buf = append(buf, `\Z`...)
 			}
 		case '\'':
 			switch flavor {
-			case SQLite, CQL:
+			case SQLite:
 				buf = append(buf, "''"...)
 			default:
 				buf = append(buf, `\'`...)
