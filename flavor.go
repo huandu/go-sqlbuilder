@@ -163,7 +163,18 @@ func (f Flavor) NewCTEQueryBuilder() *CTEQueryBuilder {
 //   - For PostgreSQL, SQL Server and SQLite, use double quote (") to quote name.
 func (f Flavor) Quote(name string) string {
 	switch f {
-	case MySQL, ClickHouse, Doris:
+	case ClickHouse:
+		// ClickHouse applies string-literal backslash escapes inside
+		// backtick-quoted identifiers. Without escaping backslashes, a
+		// backslash immediately before a backtick consumes the first half of
+		// the doubled backtick, so the second one closes the identifier and
+		// the rest of the name becomes SQL. Escape backslashes first, then
+		// double backticks. The official playground confirms that the
+		// unescaped form injects SQL while this form yields one identifier.
+		escaped := strings.ReplaceAll(name, `\`, `\\`)
+		escaped = strings.ReplaceAll(escaped, "`", "``")
+		return fmt.Sprintf("`%s`", escaped)
+	case MySQL, Doris:
 		return fmt.Sprintf("`%s`", strings.ReplaceAll(name, "`", "``"))
 	case PostgreSQL, SQLServer, SQLite, Presto, Oracle, Informix:
 		return fmt.Sprintf(`"%s"`, strings.ReplaceAll(name, `"`, `""`))
