@@ -693,8 +693,8 @@ var flavorConfigs = []*FlavorConfig{
 	},
 	CQL: {
 		Name:                "CQL",
-		QuoteOpen:           "'",
-		QuoteClose:          "'",
+		QuoteOpen:           `"`,
+		QuoteClose:          `"`,
 		Pagination:          LimitOnlyPagination,
 		DistinctFrom:        CaseDistinctFrom,
 		OmitColumnQualifier: true,

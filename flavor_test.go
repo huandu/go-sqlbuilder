@@ -46,7 +46,7 @@ func TestFlavorQuoteEscapesDelimiters(t *testing.T) {
 		{Presto, `name" DESC`, `"name"" DESC"`},
 		{Oracle, `name" DESC`, `"name"" DESC"`},
 		{Informix, `name" DESC`, `"name"" DESC"`},
-		{CQL, "name' DESC", "'name'' DESC'"},
+		{CQL, `name" DESC`, `"name"" DESC"`},
 	}
 
 	for _, tc := range cases {
@@ -90,6 +90,28 @@ func TestFlavorQuoteClickHouseEscapesBackslashes(t *testing.T) {
 	}
 	if got := Doris.Quote(`C:\temp`); got != "`C:\\temp`" {
 		t.Fatalf("Doris.Quote() = %q, want %q", got, "`C:\\temp`")
+	}
+}
+
+func TestCQLQuoteUsesQuotedIdentifiers(t *testing.T) {
+	// In CQL, double quotes delimit identifiers and single quotes delimit
+	// string constants. Quote must produce an identifier, not a string.
+	cases := []struct {
+		input string
+		want  string
+	}{
+		{`name' DESC`, `"name' DESC"`},
+		{`name" DESC`, `"name"" DESC"`},
+		{`a\b`, `"a\b"`},
+		{`a"b"c`, `"a""b""c"`},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.input, func(t *testing.T) {
+			if got := CQL.Quote(tc.input); got != tc.want {
+				t.Fatalf("Quote(%q) = %q, want %q", tc.input, got, tc.want)
+			}
+		})
 	}
 }
 

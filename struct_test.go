@@ -1047,7 +1047,7 @@ func TestStructWithQuote(t *testing.T) {
 
 	sb = NewStruct(new(structWithQuote)).For(CQL).SelectFrom("foo")
 	sql, _ = sb.Build()
-	a.Equal(sql, "SELECT 'aa', ccc FROM foo")
+	a.Equal(sql, `SELECT "aa", ccc FROM foo`)
 
 	ub := NewStruct(new(structWithQuote)).For(MySQL).Update("foo", structWithQuote{A: "aaa"})
 	sql, _ = ub.Build()
@@ -1059,7 +1059,7 @@ func TestStructWithQuote(t *testing.T) {
 
 	ub = NewStruct(new(structWithQuote)).For(CQL).Update("foo", structWithQuote{A: "aaa"})
 	sql, _ = ub.Build()
-	a.Equal(sql, `UPDATE foo SET 'aa' = ?, ccc = ?`)
+	a.Equal(sql, `UPDATE foo SET "aa" = ?, ccc = ?`)
 
 	ib := NewStruct(new(structWithQuote)).For(MySQL).InsertInto("foo", structWithQuote{A: "aaa"})
 	sql, _ = ib.Build()
@@ -1071,7 +1071,7 @@ func TestStructWithQuote(t *testing.T) {
 
 	ib = NewStruct(new(structWithQuote)).For(CQL).InsertInto("foo", structWithQuote{A: "aaa"})
 	sql, _ = ib.Build()
-	a.Equal(sql, "INSERT INTO foo ('aa', ccc) VALUES (?, ?)")
+	a.Equal(sql, `INSERT INTO foo ("aa", ccc) VALUES (?, ?)`)
 }
 
 type structOmitEmpty struct {

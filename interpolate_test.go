@@ -892,6 +892,23 @@ func TestCQLStringValuesUseStandardEscapes(t *testing.T) {
 	a.Equal(query, `SELECT 'C:\path\'`)
 }
 
+func TestCQLInterpolationPreservesQuotedIdentifiers(t *testing.T) {
+	a := assert.New(t)
+
+	// Double quotes delimit CQL identifiers. A placeholder inside one must
+	// stay untouched while real placeholders are still interpolated.
+	query, err := CQL.Interpolate(`SELECT * FROM "t?able" WHERE "c?l" = ?`, []interface{}{1})
+	a.NilError(err)
+	a.Equal(query, `SELECT * FROM "t?able" WHERE "c?l" = 1`)
+
+	// Identifiers produced by Quote work the same way, including doubled
+	// double quotes and a question mark inside the identifier.
+	name := CQL.Quote(`a"?b`)
+	query, err = CQL.Interpolate("SELECT * FROM "+name+" WHERE id = ?", []interface{}{2})
+	a.NilError(err)
+	a.Equal(query, `SELECT * FROM "a""?b" WHERE id = 2`)
+}
+
 func TestCtrlZEscapeByFlavor(t *testing.T) {
 	cases := []struct {
 		flavor Flavor
