@@ -706,12 +706,16 @@ var flavorConfigs = []*FlavorConfig{
 		Bytes:      HexNumberBytes,
 	},
 	ClickHouse: {
-		Name:          "ClickHouse",
-		QuoteOpen:     "`",
-		QuoteClose:    "`",
-		Pagination:    LimitOffsetPagination,
-		SupportsILike: true,
-		DistinctFrom:  CaseDistinctFrom,
+		Name:       "ClickHouse",
+		QuoteOpen:  "`",
+		QuoteClose: "`",
+		// ClickHouse applies string-literal backslash escapes inside
+		// backtick-quoted identifiers, so a trailing backslash can consume
+		// the doubled delimiter and close the identifier early.
+		QuoteEscapeBackslash: true,
+		Pagination:           LimitOffsetPagination,
+		SupportsILike:        true,
+		DistinctFrom:         CaseDistinctFrom,
 		Interpolate: InterpolateConfig{
 			Placeholder:           InterpolateQuestionMark,
 			HashComment:           true,
