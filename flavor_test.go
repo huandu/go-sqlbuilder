@@ -58,6 +58,41 @@ func TestFlavorQuoteEscapesDelimiters(t *testing.T) {
 	}
 }
 
+func TestFlavorQuoteClickHouseEscapesBackslashes(t *testing.T) {
+	// ClickHouse string-literal escaping also applies inside backtick-quoted
+	// identifiers. Doubling the backslash first keeps a backtick from being
+	// consumed as an escaped byte, so doubling the delimiter cannot be
+	// bypassed. Verified against the official SQL playground: the unescaped
+	// form closes the identifier early and injects SQL; these forms produce a
+	// single identifier containing the original bytes.
+	cases := []struct {
+		input string
+		want  string
+	}{
+		{"name\\`tail", "`name\\\\``tail`"},
+		{`C:\temp`, "`C:\\\\temp`"},
+		{"a\\nb", "`a\\\\nb`"},
+		{"abc\\", "`abc\\\\`"},
+		{"a\\`b`c", "`a\\\\``b``c`"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.input, func(t *testing.T) {
+			if got := ClickHouse.Quote(tc.input); got != tc.want {
+				t.Fatalf("Quote(%q) = %q, want %q", tc.input, got, tc.want)
+			}
+		})
+	}
+
+	// Other backtick flavors do not share this lexer rule; leave them alone.
+	if got := MySQL.Quote(`C:\temp`); got != "`C:\\temp`" {
+		t.Fatalf("MySQL.Quote() = %q, want %q", got, "`C:\\temp`")
+	}
+	if got := Doris.Quote(`C:\temp`); got != "`C:\\temp`" {
+		t.Fatalf("Doris.Quote() = %q, want %q", got, "`C:\\temp`")
+	}
+}
+
 func ExampleFlavor() {
 	// Create a flavored builder.
 	sb := PostgreSQL.NewSelectBuilder()
