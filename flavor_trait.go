@@ -201,8 +201,8 @@ type FlavorConfig struct {
 }
 
 // FlavorTrait is the immutable behavior descriptor of a flavor. Obtain one
-// from Flavor.Trait or FlavorConfig registration; the zero value is not a
-// usable trait.
+// from Flavor.Trait; use DefineFlavor to register a FlavorConfig. The zero
+// value is not a usable trait.
 //
 // The config is hidden so a trait cannot be modified after construction.
 type FlavorTrait struct {
