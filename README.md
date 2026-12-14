@@ -257,17 +257,14 @@ For greater readibility, `PostgreSQL.NewSelectBuilder()` can be used to instanti
 
 #### Defining a custom flavor
 
-Every flavor is backed by an immutable `FlavorTrait`. `Flavor.Trait()` returns it with a static table lookup, without any allocation, and is safe for concurrent use. To add a flavor, fill a `FlavorConfig` and register it:
+Every flavor is backed by an immutable `FlavorTrait`. `Flavor.Trait()` returns it with a static table lookup, without any allocation, and is safe for concurrent use. A `FlavorConfig` only lists the deviations from standard SQL: zero values mean ANSI/ISO behavior (double-quoted identifiers, `?` parameters, `OFFSET ... FETCH`, native `IS DISTINCT FROM`, `X'...'` binary literals, and so on). To add a flavor, fill a `FlavorConfig` and register it:
 
 ```go
 bracket := sqlbuilder.DefineFlavor(&sqlbuilder.FlavorConfig{
     Name:                     "BracketSQL",
     QuoteOpen:                "[",
     QuoteClose:               "]",
-    Placeholder:              sqlbuilder.FlavorAtNumber,
-    Pagination:               sqlbuilder.FetchPagination,
     PaginationDefaultOrderBy: true,
-    UnionParen:               true,
     Returning:                sqlbuilder.OutputClause,
     Interpolate: sqlbuilder.InterpolateConfig{
         Placeholder:             sqlbuilder.InterpolateAtNumber,

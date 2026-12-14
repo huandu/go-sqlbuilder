@@ -359,12 +359,7 @@ func (ctx *argsCompileContext) WriteValue(arg interface{}) {
 		a.Builder(ctx)
 
 	default:
-		trait := ctx.Flavor.Trait()
-		if trait == nil {
-			panic(fmt.Errorf("Args.CompileWithFlavor: invalid flavor %v (%v)", ctx.Flavor, int(ctx.Flavor)))
-		}
-
-		trait.writePlaceholder(ctx, len(ctx.Values)+1)
+		ctx.Flavor.Trait().writePlaceholder(ctx, len(ctx.Values)+1)
 		ctx.Values = append(ctx.Values, arg)
 	}
 }

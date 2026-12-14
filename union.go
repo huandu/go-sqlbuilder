@@ -28,7 +28,7 @@ func NewUnionBuilder() *UnionBuilder {
 
 func newUnionBuilder() *UnionBuilder {
 	return &UnionBuilder{
-		args:      &Args{},
+		args:      &Args{Flavor: DefaultFlavor},
 		injection: newInjection(),
 	}
 }
@@ -198,10 +198,10 @@ func (ub *UnionBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{}
 	ub.injection.WriteTo(buf, unionMarkerInit)
 
 	trait := flavor.Trait()
-	nestedSelect := trait != nil && trait.NeedsNestedSelect(len(ub.limitVar) > 0, len(ub.offsetVar) > 0)
+	nestedSelect := trait.NeedsNestedSelect(len(ub.limitVar) > 0, len(ub.offsetVar) > 0)
 
 	if len(ub.builderVars) > 0 {
-		needParen := trait == nil || trait.NeedsParen()
+		needParen := trait.NeedsParen()
 
 		if nestedSelect {
 			buf.WriteLeadingString("SELECT * FROM (")
@@ -250,9 +250,7 @@ func (ub *UnionBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{}
 
 	// Some flavors support OFFSET without LIMIT.
 	paginationStart := buf.Len()
-	if trait != nil {
-		trait.writePagination(buf, ub.limitVar, ub.offsetVar, len(ub.orderByCols) > 0, ub.args.Value)
-	}
+	trait.writePagination(buf, ub.limitVar, ub.offsetVar, len(ub.orderByCols) > 0, ub.args.Value)
 
 	if buf.Len() > paginationStart {
 		ub.injection.WriteTo(buf, unionMarkerAfterLimit)

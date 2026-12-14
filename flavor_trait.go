@@ -14,26 +14,15 @@ import (
 	"unsafe"
 )
 
-// FlavorPlaceholder selects how a value placeholder is rendered by a flavor.
-type FlavorPlaceholder int
-
-const (
-	// FlavorQuestionMark renders sequential "?" placeholders.
-	FlavorQuestionMark FlavorPlaceholder = iota
-	// FlavorDollarNumber renders numbered "$1" placeholders.
-	FlavorDollarNumber
-	// FlavorAtNumber renders numbered "@p1" placeholders.
-	FlavorAtNumber
-	// FlavorColonNumber renders numbered ":1" placeholders.
-	FlavorColonNumber
-)
-
 // PaginationStyle selects how LIMIT/OFFSET is rendered by a flavor.
 type PaginationStyle int
 
 const (
+	// FetchPagination is the SQL standard form
+	// "OFFSET m ROWS FETCH NEXT n ROWS ONLY".
+	FetchPagination PaginationStyle = iota
 	// NoPagination ignores limit and offset.
-	NoPagination PaginationStyle = iota
+	NoPagination
 	// LimitOffsetPagination renders "LIMIT n [OFFSET m]" and ignores an offset
 	// when there is no limit. Used by MySQL, SQLite and ClickHouse.
 	LimitOffsetPagination
@@ -43,8 +32,6 @@ const (
 	StandaloneOffsetPagination
 	// OffsetLimitPagination renders "OFFSET m" before "LIMIT n".
 	OffsetLimitPagination
-	// FetchPagination renders "OFFSET m ROWS FETCH NEXT n ROWS ONLY".
-	FetchPagination
 	// SkipFirstPagination renders "[SKIP m] FIRST n" and ignores an offset
 	// when there is no limit.
 	SkipFirstPagination
@@ -57,10 +44,10 @@ const (
 type DistinctFromStyle int
 
 const (
+	// NativeDistinctFrom uses the standard "IS [NOT] DISTINCT FROM" operator.
+	NativeDistinctFrom DistinctFromStyle = iota
 	// CaseDistinctFrom uses a portable CASE expression.
-	CaseDistinctFrom DistinctFromStyle = iota
-	// NativeDistinctFrom uses the native "IS [NOT] DISTINCT FROM" operator.
-	NativeDistinctFrom
+	CaseDistinctFrom
 	// NullSafeEqualDistinctFrom uses MySQL's "<=>" null-safe equal operator.
 	NullSafeEqualDistinctFrom
 )
@@ -69,14 +56,14 @@ const (
 type BytesLiteralStyle int
 
 const (
+	// XHexBytes renders the standard binary string literal "X'...'".
+	XHexBytes BytesLiteralStyle = iota
 	// UnsupportedBytes rejects byte slice values.
-	UnsupportedBytes BytesLiteralStyle = iota
+	UnsupportedBytes
 	// BinaryStringBytes renders "_binary'...'" (MySQL).
 	BinaryStringBytes
 	// PostgresByteaBytes renders an E'\\x...'::bytea literal.
 	PostgresByteaBytes
-	// SQLiteHexBytes renders "X'...'".
-	SQLiteHexBytes
 	// HexNumberBytes renders "0x...".
 	HexNumberBytes
 	// UnhexBytes renders "unhex('...')" (ClickHouse).
@@ -129,40 +116,38 @@ const (
 	ClickHouseFloat
 )
 
-// FlavorConfig is the complete set of configurable behaviors of a flavor.
-// Use DefineFlavor to register a config as a new Flavor value.
+// FlavorConfig describes the deviations of a flavor from standard SQL. Every
+// zero value means standard SQL behavior, so a config that only sets Name is a
+// usable ANSI/ISO flavored flavor. Vendor-specific capabilities are opt-in.
 //
-// The zero value is deliberately minimal: identifiers are not quoted,
-// pagination is ignored and values use standard SQL literals. Set the fields
-// you need, or copy the behavior of a predefined flavor through its Trait.
+// Use DefineFlavor to register a config as a new Flavor value.
 type FlavorConfig struct {
 	// Name is returned by Flavor.String().
 	Name string
 
-	// QuoteOpen and QuoteClose delimit quoted identifiers. Both must be set to
-	// enable quoting; if QuoteClose is set, occurrences of it in a name are
-	// doubled. Set QuoteEscapeBackslash to escape backslashes first, as
-	// ClickHouse applies string escape rules inside quoted identifiers.
+	// QuoteOpen and QuoteClose delimit quoted identifiers. Both empty select
+	// the standard double quote. Occurrences of QuoteClose in a name are
+	// doubled. QuoteEscapeBackslash escapes backslashes first, as ClickHouse
+	// applies string escape rules inside quoted identifiers.
 	QuoteOpen            string
 	QuoteClose           string
 	QuoteEscapeBackslash bool
 
-	// Placeholder selects the parameter syntax used when compiling builders.
-	Placeholder FlavorPlaceholder
-
 	// InsertIgnoreVerb replaces "INSERT" for the insert-ignore statement.
+	// The default is the standard "INSERT".
 	InsertIgnoreVerb string
 	// InsertIgnoreSuffix is appended after the values clause.
 	InsertIgnoreSuffix string
 
-	// Pagination selects the LIMIT/OFFSET syntax.
+	// Pagination selects the LIMIT/OFFSET syntax. The default is the standard
+	// FetchPagination.
 	Pagination PaginationStyle
 	// PaginationDefaultOrderBy adds "ORDER BY 1" when pagination is used
 	// without an explicit ORDER BY, as required by SQL Server's FETCH.
 	PaginationDefaultOrderBy bool
 
-	// UnionParen wraps each SELECT of a UNION in parentheses.
-	UnionParen bool
+	// BareUnion omits parentheses around UNION members (SQLite).
+	BareUnion bool
 	// UnionNestedSelect wraps a paginated UNION in an outer SELECT.
 	UnionNestedSelect bool
 	// UnionNestedSelectWithoutLimit also wraps a UNION that only has an offset.
@@ -174,9 +159,9 @@ type FlavorConfig struct {
 	// CTETablesAfterUpdate writes CTE table names after UPDATE instead of
 	// after FROM, as required by MySQL.
 	CTETablesAfterUpdate bool
-	// SupportsUpdateFrom enables "UPDATE ... SET ... FROM ..." table lists.
+	// SupportsUpdateFrom enables the vendor "UPDATE ... SET ... FROM ..." form.
 	SupportsUpdateFrom bool
-	// Returning selects the syntax used to return affected rows.
+	// Returning selects the vendor syntax used to return affected rows.
 	Returning ReturningStyle
 	// DeleteUsingClause lists extra delete tables in USING instead of in the
 	// DELETE FROM target list, as required by PostgreSQL.
@@ -185,73 +170,53 @@ type FlavorConfig struct {
 	// "INSERT ALL ... SELECT 1 from DUAL" syntax.
 	MultiRowInsertAll bool
 
-	// SupportsILike enables the native ILIKE operator. Otherwise it is
+	// SupportsILike enables the vendor ILIKE operator. Otherwise it is
 	// simulated with LOWER(...) LIKE LOWER(...).
 	SupportsILike bool
-	// DistinctFrom selects the IS DISTINCT FROM rendering.
+	// DistinctFrom selects the IS DISTINCT FROM rendering. The default is the
+	// standard NativeDistinctFrom.
 	DistinctFrom DistinctFromStyle
 
-	// Interpolate holds the lexical rules used by Flavor.Interpolate.
+	// Interpolate holds the lexical rules used by Flavor.Interpolate. A zero
+	// Placeholder selects the standard "?" parameter marker.
 	Interpolate InterpolateConfig
 
-	// TimeFormat is the layout used for time.Time values. TimePrefix and
-	// TimeSuffix wrap the formatted value, e.g. Oracle's to_timestamp(...).
-	// TimeMillisecond switches rounding from half a nanosecond to half a
-	// millisecond.
+	// TimeFormat is the layout used for time.Time values. The default is the
+	// standard quoted timestamp. TimePrefix and TimeSuffix wrap the formatted
+	// value, e.g. Oracle's to_timestamp(...). TimeMillisecond switches rounding
+	// from half a nanosecond to half a millisecond.
 	TimeFormat      string
 	TimePrefix      string
 	TimeSuffix      string
 	TimeMillisecond bool
 
-	// BoolAsNumber renders booleans as 1/0 instead of TRUE/FALSE.
+	// BoolAsNumber renders booleans as 1/0 instead of the standard TRUE/FALSE.
 	BoolAsNumber bool
-	// Bytes selects the byte slice literal syntax.
+	// Bytes selects the byte slice literal syntax. The default is XHexBytes.
 	Bytes BytesLiteralStyle
-	// String selects the string literal syntax.
+	// String selects the string literal syntax. The default is StandardString.
 	String StringLiteralStyle
-	// Float selects the float literal syntax.
+	// Float selects the float literal syntax. The default is StandardFloat.
 	Float FloatLiteralStyle
 }
 
-// FlavorTrait exposes the behavior differences between SQL flavors. Values
-// returned by Flavor.Trait are immutable and safe for concurrent use.
+// FlavorTrait is the immutable behavior descriptor of a flavor. Obtain one
+// from Flavor.Trait or FlavorConfig registration; the zero value is not a
+// usable trait.
 //
-// The interface is sealed: define a new flavor with DefineFlavor rather than
-// implementing this interface directly.
-type FlavorTrait interface {
-	Name() string
-	Quote(name string) string
-	writePlaceholder(ctx *argsCompileContext, index int)
-	writeInsertIgnore(ib *InsertBuilder)
-	writePagination(buf *stringBuilder, limit, offset string, hasOrderBy bool, valueOf func(string) interface{})
-	NeedsParen() bool
-	NeedsNestedSelect(hasLimit, hasOffset bool) bool
-	QualifyColumns() bool
-	CTETablesAfterUpdate() bool
-	SupportsUpdateFrom() bool
-	ReturningStyle() ReturningStyle
-	DeleteUsingClause() bool
-	MultiRowInsertAll() bool
-	SupportsILike() bool
-	DistinctFromStyle() DistinctFromStyle
-	WriteTime(buf []byte, v time.Time) []byte
-	WriteBool(buf []byte, v bool) []byte
-	WriteBytes(buf []byte, data []byte) ([]byte, error)
-	WriteString(buf []byte, s string) []byte
-	WriteFloat(buf []byte, f float64, bitSize int) []byte
-	interpolator() *Interpolator
-}
-
-type flavorTrait struct {
+// The config is hidden so a trait cannot be modified after construction.
+type FlavorTrait struct {
 	config      FlavorConfig
 	interpolate *Interpolator
 }
 
-func (t *flavorTrait) Name() string {
+// Name returns the flavor name.
+func (t *FlavorTrait) Name() string {
 	return t.config.Name
 }
 
-func (t *flavorTrait) Quote(name string) string {
+// Quote quotes name using the flavor's identifier delimiters.
+func (t *FlavorTrait) Quote(name string) string {
 	close := t.config.QuoteClose
 	if t.config.QuoteOpen == "" || close == "" {
 		return name
@@ -268,25 +233,25 @@ func (t *flavorTrait) Quote(name string) string {
 	return t.config.QuoteOpen + name + close
 }
 
-func (t *flavorTrait) writePlaceholder(ctx *argsCompileContext, index int) {
-	switch t.config.Placeholder {
-	case FlavorQuestionMark:
+func (t *FlavorTrait) writePlaceholder(ctx *argsCompileContext, index int) {
+	switch t.config.Interpolate.Placeholder {
+	case InterpolateQuestionMark:
 		ctx.WriteRune('?')
-	case FlavorDollarNumber:
+	case InterpolateDollarNumber:
 		ctx.WriteString("$")
 		ctx.WriteString(strconv.Itoa(index))
-	case FlavorAtNumber:
+	case InterpolateAtNumber:
 		ctx.WriteString("@p")
 		ctx.WriteString(strconv.Itoa(index))
-	case FlavorColonNumber:
+	case InterpolateColonNumber:
 		ctx.WriteString(":")
 		ctx.WriteString(strconv.Itoa(index))
 	default:
-		panic(fmt.Errorf("Args.CompileWithFlavor: invalid placeholder for flavor %s", t.config.Name))
+		panic(fmt.Errorf("Args.CompileWithFlavor: no placeholder for flavor %s", t.config.Name))
 	}
 }
 
-func (t *flavorTrait) writeInsertIgnore(ib *InsertBuilder) {
+func (t *FlavorTrait) writeInsertIgnore(ib *InsertBuilder) {
 	ib.verb = t.config.InsertIgnoreVerb
 
 	if t.config.InsertIgnoreSuffix != "" {
@@ -297,11 +262,32 @@ func (t *flavorTrait) writeInsertIgnore(ib *InsertBuilder) {
 	}
 }
 
-func (t *flavorTrait) writePagination(buf *stringBuilder, limit, offset string, hasOrderBy bool, valueOf func(string) interface{}) {
+func (t *FlavorTrait) writePagination(buf *stringBuilder, limit, offset string, hasOrderBy bool, valueOf func(string) interface{}) {
 	hasLimit := len(limit) > 0
 	hasOffset := len(offset) > 0
 
 	switch t.config.Pagination {
+	case FetchPagination:
+		if t.config.PaginationDefaultOrderBy && !hasOrderBy && (hasLimit || hasOffset) {
+			buf.WriteLeadingString("ORDER BY 1")
+		}
+
+		if hasOffset {
+			buf.WriteLeadingString("OFFSET ")
+			buf.WriteString(offset)
+			buf.WriteString(" ROWS")
+		}
+
+		if hasLimit {
+			if !hasOffset {
+				buf.WriteLeadingString("OFFSET 0 ROWS")
+			}
+
+			buf.WriteLeadingString("FETCH NEXT ")
+			buf.WriteString(limit)
+			buf.WriteString(" ROWS ONLY")
+		}
+
 	case LimitOffsetPagination, InlineLimitPagination:
 		if !hasLimit {
 			break
@@ -353,27 +339,6 @@ func (t *flavorTrait) writePagination(buf *stringBuilder, limit, offset string, 
 			buf.WriteString(limit)
 		}
 
-	case FetchPagination:
-		if t.config.PaginationDefaultOrderBy && !hasOrderBy && (hasLimit || hasOffset) {
-			buf.WriteLeadingString("ORDER BY 1")
-		}
-
-		if hasOffset {
-			buf.WriteLeadingString("OFFSET ")
-			buf.WriteString(offset)
-			buf.WriteString(" ROWS")
-		}
-
-		if hasLimit {
-			if !hasOffset {
-				buf.WriteLeadingString("OFFSET 0 ROWS")
-			}
-
-			buf.WriteLeadingString("FETCH NEXT ")
-			buf.WriteString(limit)
-			buf.WriteString(" ROWS ONLY")
-		}
-
 	case SkipFirstPagination:
 		if hasLimit {
 			if hasOffset {
@@ -387,28 +352,36 @@ func (t *flavorTrait) writePagination(buf *stringBuilder, limit, offset string, 
 	}
 }
 
-func (t *flavorTrait) NeedsParen() bool {
-	return t.config.UnionParen
+// NeedsParen reports whether UNION members need parentheses.
+func (t *FlavorTrait) NeedsParen() bool {
+	return !t.config.BareUnion
 }
 
-func (t *flavorTrait) NeedsNestedSelect(hasLimit, hasOffset bool) bool {
+// NeedsNestedSelect reports whether a paginated UNION needs an outer SELECT.
+func (t *FlavorTrait) NeedsNestedSelect(hasLimit, hasOffset bool) bool {
 	return t.config.UnionNestedSelect &&
 		(hasLimit || (hasOffset && t.config.UnionNestedSelectWithoutLimit))
 }
 
-func (t *flavorTrait) QualifyColumns() bool {
+// QualifyColumns reports whether selected columns should be prefixed with the
+// table alias.
+func (t *FlavorTrait) QualifyColumns() bool {
 	return !t.config.OmitColumnQualifier
 }
 
-func (t *flavorTrait) CTETablesAfterUpdate() bool {
+// CTETablesAfterUpdate reports whether CTE table names are written after the
+// UPDATE keyword instead of after FROM.
+func (t *FlavorTrait) CTETablesAfterUpdate() bool {
 	return t.config.CTETablesAfterUpdate
 }
 
-func (t *flavorTrait) SupportsUpdateFrom() bool {
+// SupportsUpdateFrom reports whether the flavor accepts "UPDATE ... FROM".
+func (t *FlavorTrait) SupportsUpdateFrom() bool {
 	return t.config.SupportsUpdateFrom
 }
 
-func (t *flavorTrait) ReturningStyle() ReturningStyle {
+// ReturningStyle returns the flavor's returning syntax.
+func (t *FlavorTrait) ReturningStyle() ReturningStyle {
 	return t.config.Returning
 }
 
@@ -429,23 +402,29 @@ func writeReturning(buf *stringBuilder, style ReturningStyle, cols []string, out
 	}
 }
 
-func (t *flavorTrait) DeleteUsingClause() bool {
+// DeleteUsingClause reports whether extra delete tables use a USING clause.
+func (t *FlavorTrait) DeleteUsingClause() bool {
 	return t.config.DeleteUsingClause
 }
 
-func (t *flavorTrait) MultiRowInsertAll() bool {
+// MultiRowInsertAll reports whether multiple VALUES rows use Oracle's
+// INSERT ALL form.
+func (t *FlavorTrait) MultiRowInsertAll() bool {
 	return t.config.MultiRowInsertAll
 }
 
-func (t *flavorTrait) SupportsILike() bool {
+// SupportsILike reports whether the flavor has a native ILIKE operator.
+func (t *FlavorTrait) SupportsILike() bool {
 	return t.config.SupportsILike
 }
 
-func (t *flavorTrait) DistinctFromStyle() DistinctFromStyle {
+// DistinctFromStyle returns the flavor's IS DISTINCT FROM syntax.
+func (t *FlavorTrait) DistinctFromStyle() DistinctFromStyle {
 	return t.config.DistinctFrom
 }
 
-func (t *flavorTrait) WriteTime(buf []byte, v time.Time) []byte {
+// WriteTime appends the SQL literal for v.
+func (t *FlavorTrait) WriteTime(buf []byte, v time.Time) []byte {
 	if v.IsZero() {
 		return append(buf, "'0000-00-00'"...)
 	}
@@ -461,7 +440,8 @@ func (t *flavorTrait) WriteTime(buf []byte, v time.Time) []byte {
 	return append(buf, t.config.TimeSuffix...)
 }
 
-func (t *flavorTrait) WriteBool(buf []byte, v bool) []byte {
+// WriteBool appends the SQL literal for v.
+func (t *FlavorTrait) WriteBool(buf []byte, v bool) []byte {
 	if t.config.BoolAsNumber {
 		if v {
 			return append(buf, '1')
@@ -475,8 +455,13 @@ func (t *flavorTrait) WriteBool(buf []byte, v bool) []byte {
 	return append(buf, "FALSE"...)
 }
 
-func (t *flavorTrait) WriteBytes(buf []byte, data []byte) ([]byte, error) {
+// WriteBytes appends the SQL literal for a byte slice.
+func (t *FlavorTrait) WriteBytes(buf []byte, data []byte) ([]byte, error) {
 	switch t.config.Bytes {
+	case XHexBytes:
+		buf = append(buf, "X'"...)
+		buf = appendHex(buf, data)
+		return append(buf, '\''), nil
 	case BinaryStringBytes:
 		buf = append(buf, "_binary"...)
 		return t.WriteString(buf, *(*string)(unsafe.Pointer(&data))), nil
@@ -484,10 +469,6 @@ func (t *flavorTrait) WriteBytes(buf []byte, data []byte) ([]byte, error) {
 		buf = append(buf, `E'\\x`...)
 		buf = appendHex(buf, data)
 		return append(buf, `'::bytea`...), nil
-	case SQLiteHexBytes:
-		buf = append(buf, "X'"...)
-		buf = appendHex(buf, data)
-		return append(buf, '\''), nil
 	case HexNumberBytes:
 		buf = append(buf, "0x"...)
 		return appendHex(buf, data), nil
@@ -508,7 +489,8 @@ func (t *flavorTrait) WriteBytes(buf []byte, data []byte) ([]byte, error) {
 	}
 }
 
-func (t *flavorTrait) WriteString(buf []byte, s string) []byte {
+// WriteString appends the SQL literal for s.
+func (t *FlavorTrait) WriteString(buf []byte, s string) []byte {
 	switch t.config.String {
 	case StandardString, UnicodeStandardString:
 		if t.config.String == UnicodeStandardString {
@@ -599,14 +581,15 @@ func (t *flavorTrait) WriteString(buf []byte, s string) []byte {
 	return append(buf, '\'')
 }
 
-func (t *flavorTrait) writeControlByte(buf []byte, v rune, escaped string) []byte {
+func (t *FlavorTrait) writeControlByte(buf []byte, v rune, escaped string) []byte {
 	if t.config.String == SQLiteString {
 		return append(buf, byte(v))
 	}
 	return append(buf, escaped...)
 }
 
-func (t *flavorTrait) WriteFloat(buf []byte, f float64, bitSize int) []byte {
+// WriteFloat appends the SQL literal for f.
+func (t *FlavorTrait) WriteFloat(buf []byte, f float64, bitSize int) []byte {
 	if t.config.Float == ClickHouseFloat {
 		switch {
 		case math.IsNaN(f):
@@ -628,23 +611,22 @@ func (t *flavorTrait) WriteFloat(buf []byte, f float64, bitSize int) []byte {
 	return buf
 }
 
-func (t *flavorTrait) interpolator() *Interpolator {
+func (t *FlavorTrait) interpolator() *Interpolator {
 	return t.interpolate
 }
 
-// flavorConfigs holds one preset per predefined Flavor. The entries are
-// indexed by the Flavor constants so Flavor.Trait is a slice lookup.
+// flavorConfigs holds one preset per predefined Flavor. Presets only list the
+// deviations from standard SQL; everything else inherits FlavorConfig's
+// standard defaults. Entries are indexed by the Flavor constants.
 var flavorConfigs = []*FlavorConfig{
 	invalidFlavor: nil,
 	MySQL: {
 		Name:                 "MySQL",
 		QuoteOpen:            "`",
 		QuoteClose:           "`",
-		Placeholder:          FlavorQuestionMark,
 		InsertIgnoreVerb:     "INSERT IGNORE",
-		UnionParen:           true,
-		CTETablesAfterUpdate: true,
 		Pagination:           LimitOffsetPagination,
+		CTETablesAfterUpdate: true,
 		DistinctFrom:         NullSafeEqualDistinctFrom,
 		Interpolate: InterpolateConfig{
 			Placeholder:           InterpolateQuestionMark,
@@ -654,24 +636,17 @@ var flavorConfigs = []*FlavorConfig{
 			BackslashEscape:       true,
 			BacktickIdent:         true,
 		},
-		TimeFormat: "'2006-01-02 15:04:05.999999'",
-		Bytes:      BinaryStringBytes,
-		String:     BackslashString,
+		Bytes:  BinaryStringBytes,
+		String: BackslashString,
 	},
 	PostgreSQL: {
 		Name:               "PostgreSQL",
-		QuoteOpen:          `"`,
-		QuoteClose:         `"`,
-		Placeholder:        FlavorDollarNumber,
-		InsertIgnoreVerb:   "INSERT",
 		InsertIgnoreSuffix: "ON CONFLICT DO NOTHING",
-		UnionParen:         true,
 		Pagination:         StandaloneOffsetPagination,
 		SupportsUpdateFrom: true,
 		Returning:          ReturningClause,
 		DeleteUsingClause:  true,
 		SupportsILike:      true,
-		DistinctFrom:       NativeDistinctFrom,
 		Interpolate: InterpolateConfig{
 			Placeholder:        InterpolateDollarNumber,
 			BlockCommentNested: true,
@@ -684,16 +659,12 @@ var flavorConfigs = []*FlavorConfig{
 		String:     PostgresString,
 	},
 	SQLite: {
-		Name:             "SQLite",
-		QuoteOpen:        `"`,
-		QuoteClose:       `"`,
-		Placeholder:      FlavorQuestionMark,
-		InsertIgnoreVerb: "INSERT OR IGNORE",
-		// SQLite is the only flavor that does not parenthesize union members.
+		Name:               "SQLite",
+		InsertIgnoreVerb:   "INSERT OR IGNORE",
 		Pagination:         LimitOffsetPagination,
+		BareUnion:          true,
 		SupportsUpdateFrom: true,
 		Returning:          ReturningClause,
-		DistinctFrom:       NativeDistinctFrom,
 		Interpolate: InterpolateConfig{
 			Placeholder:   InterpolateQuestionMark,
 			BacktickIdent: true,
@@ -701,21 +672,13 @@ var flavorConfigs = []*FlavorConfig{
 		},
 		TimeFormat:      "'2006-01-02 15:04:05.000'",
 		TimeMillisecond: true,
-		Bytes:           SQLiteHexBytes,
 		String:          SQLiteString,
 	},
 	SQLServer: {
 		Name:                     "SQLServer",
-		QuoteOpen:                `"`,
-		QuoteClose:               `"`,
-		Placeholder:              FlavorAtNumber,
-		InsertIgnoreVerb:         "INSERT",
-		UnionParen:               true,
-		Pagination:               FetchPagination,
 		PaginationDefaultOrderBy: true,
 		SupportsUpdateFrom:       true,
 		Returning:                OutputClause,
-		DistinctFrom:             NativeDistinctFrom,
 		Interpolate: InterpolateConfig{
 			Placeholder:             InterpolateAtNumber,
 			BlockCommentNested:      true,
@@ -730,11 +693,9 @@ var flavorConfigs = []*FlavorConfig{
 		Name:                "CQL",
 		QuoteOpen:           "'",
 		QuoteClose:          "'",
-		Placeholder:         FlavorQuestionMark,
-		InsertIgnoreVerb:    "INSERT",
-		UnionParen:          true,
-		OmitColumnQualifier: true,
 		Pagination:          LimitOnlyPagination,
+		DistinctFrom:        CaseDistinctFrom,
+		OmitColumnQualifier: true,
 		Interpolate: InterpolateConfig{
 			Placeholder:         InterpolateQuestionMark,
 			SlashSlashComment:   true,
@@ -743,18 +704,14 @@ var flavorConfigs = []*FlavorConfig{
 		},
 		TimeFormat: "'2006-01-02 15:04:05.999999Z0700'",
 		Bytes:      HexNumberBytes,
-		String:     StandardString,
 	},
 	ClickHouse: {
-		Name:             "ClickHouse",
-		QuoteOpen:        "`",
-		QuoteClose:       "`",
-		Placeholder:      FlavorQuestionMark,
-		InsertIgnoreVerb: "INSERT",
-		UnionParen:       true,
-		Pagination:       LimitOffsetPagination,
-		SupportsILike:    true,
-		DistinctFrom:     CaseDistinctFrom,
+		Name:          "ClickHouse",
+		QuoteOpen:     "`",
+		QuoteClose:    "`",
+		Pagination:    LimitOffsetPagination,
+		SupportsILike: true,
+		DistinctFrom:  CaseDistinctFrom,
 		Interpolate: InterpolateConfig{
 			Placeholder:           InterpolateQuestionMark,
 			HashComment:           true,
@@ -764,37 +721,27 @@ var flavorConfigs = []*FlavorConfig{
 			BackslashEscape:       true,
 			BacktickIdent:         true,
 		},
-		TimeFormat: "'2006-01-02 15:04:05.999999'",
-		Bytes:      UnhexBytes,
-		String:     ClickHouseString,
-		Float:      ClickHouseFloat,
+		Bytes:  UnhexBytes,
+		String: ClickHouseString,
+		Float:  ClickHouseFloat,
 	},
 	Presto: {
-		Name:             "Presto",
-		QuoteOpen:        `"`,
-		QuoteClose:       `"`,
-		Placeholder:      FlavorQuestionMark,
-		InsertIgnoreVerb: "INSERT",
-		UnionParen:       true,
-		Pagination:       OffsetLimitPagination,
+		Name:         "Presto",
+		Pagination:   OffsetLimitPagination,
+		DistinctFrom: CaseDistinctFrom,
 		Interpolate: InterpolateConfig{
 			Placeholder: InterpolateQuestionMark,
 		},
 		TimeFormat:      "'2006-01-02 15:04:05.000'",
 		TimeMillisecond: true,
 		Bytes:           FromHexBytes,
-		String:          StandardString,
 	},
 	Oracle: {
 		Name:                          "Oracle",
-		QuoteOpen:                     `"`,
-		QuoteClose:                    `"`,
-		Placeholder:                   FlavorColonNumber,
 		InsertIgnoreVerb:              "INSERT IGNORE",
-		UnionParen:                    true,
+		DistinctFrom:                  CaseDistinctFrom,
 		UnionNestedSelect:             true,
 		UnionNestedSelectWithoutLimit: true,
-		Pagination:                    FetchPagination,
 		MultiRowInsertAll:             true,
 		Interpolate: InterpolateConfig{
 			Placeholder:    InterpolateColonNumber,
@@ -805,33 +752,24 @@ var flavorConfigs = []*FlavorConfig{
 		TimeSuffix:   `', 'YYYY-MM-DD HH24:MI:SS.FF')`,
 		BoolAsNumber: true,
 		Bytes:        HexToRawBytes,
-		String:       StandardString,
 	},
 	Informix: {
 		Name:              "Informix",
-		QuoteOpen:         `"`,
-		QuoteClose:        `"`,
-		Placeholder:       FlavorQuestionMark,
-		InsertIgnoreVerb:  "INSERT",
-		UnionParen:        true,
-		UnionNestedSelect: true,
 		Pagination:        SkipFirstPagination,
+		DistinctFrom:      CaseDistinctFrom,
+		UnionNestedSelect: true,
 		Interpolate: InterpolateConfig{
 			Placeholder:  InterpolateQuestionMark,
 			BraceComment: true,
 		},
-		TimeFormat: "'2006-01-02 15:04:05.999999'",
-		Bytes:      UnsupportedBytes,
-		String:     StandardString,
+		Bytes: UnsupportedBytes,
 	},
 	Doris: {
-		Name:             "Doris",
-		QuoteOpen:        "`",
-		QuoteClose:       "`",
-		Placeholder:      FlavorQuestionMark,
-		InsertIgnoreVerb: "INSERT",
-		UnionParen:       true,
-		Pagination:       InlineLimitPagination,
+		Name:         "Doris",
+		QuoteOpen:    "`",
+		QuoteClose:   "`",
+		Pagination:   InlineLimitPagination,
+		DistinctFrom: CaseDistinctFrom,
 		Interpolate: InterpolateConfig{
 			Placeholder:           InterpolateQuestionMark,
 			HashComment:           true,
@@ -840,14 +778,13 @@ var flavorConfigs = []*FlavorConfig{
 			BackslashEscape:       true,
 			BacktickIdent:         true,
 		},
-		TimeFormat: "'2006-01-02 15:04:05.999999'",
-		Bytes:      UnsupportedBytes,
-		String:     BackslashString,
+		Bytes:  UnsupportedBytes,
+		String: BackslashString,
 	},
 }
 
-var flavorTraits = func() []FlavorTrait {
-	traits := make([]FlavorTrait, len(flavorConfigs))
+var flavorTraits = func() []*FlavorTrait {
+	traits := make([]*FlavorTrait, len(flavorConfigs))
 
 	for i, config := range flavorConfigs {
 		if config != nil {
@@ -858,37 +795,44 @@ var flavorTraits = func() []FlavorTrait {
 	return traits
 }()
 
-// invalidFlavorTrait encodes values the way the old switch-based code did for
-// an unknown flavor. It is only reachable through Interpolator.Interpolate,
-// because Flavor.Interpolate rejects an unknown flavor up front.
-var invalidFlavorTrait = &flavorTrait{
-	config: FlavorConfig{
-		Name:   "<invalid>",
-		String: BackslashString,
-		Bytes:  UnsupportedBytes,
-	},
-}
-
-func newFlavorTrait(config *FlavorConfig) *flavorTrait {
+func newFlavorTrait(config *FlavorConfig) *FlavorTrait {
 	c := *config
+
 	if c.Name == "" {
 		c.Name = "<custom>"
 	}
+
+	// Standard SQL delimited identifiers use double quotes.
+	if c.QuoteOpen == "" && c.QuoteClose == "" {
+		c.QuoteOpen, c.QuoteClose = `"`, `"`
+	} else if c.QuoteOpen == "" {
+		c.QuoteOpen = c.QuoteClose
+	} else if c.QuoteClose == "" {
+		c.QuoteClose = c.QuoteOpen
+	}
+
 	if c.InsertIgnoreVerb == "" {
 		c.InsertIgnoreVerb = "INSERT"
 	}
-	if c.TimeFormat == "" {
-		c.TimeFormat = "2006-01-02 15:04:05.999999"
+
+	// The SQL standard parameter marker is "?".
+	if c.Interpolate.Placeholder == InterpolateNoPlaceholder {
+		c.Interpolate.Placeholder = InterpolateQuestionMark
 	}
 
-	return &flavorTrait{
+	if c.TimeFormat == "" {
+		c.TimeFormat = "'2006-01-02 15:04:05.999999'"
+	}
+
+	return &FlavorTrait{
 		config:      c,
 		interpolate: NewInterpolator(&c.Interpolate),
 	}
 }
 
 // DefineFlavor defines a new flavor from config and returns its Flavor value.
-// The config is copied, so callers may reuse or modify it afterwards.
+// The config is copied, so callers may reuse or modify it afterwards. Fields
+// left at their zero value select standard SQL behavior.
 //
 // DefineFlavor is NOT thread-safe. Traits are appended after the predefined
 // ones, and the returned Flavor is the index of the new trait. Define all

@@ -320,7 +320,7 @@ func (s *Struct) selectFromWithTags(table string, with, without []string) (sb *S
 	trait := s.Flavor.Trait()
 
 	for _, sf := range tagged.ForRead {
-		if (trait == nil || trait.QualifyColumns()) && !strings.ContainsRune(sf.Alias, '.') {
+		if trait.QualifyColumns() && !strings.ContainsRune(sf.Alias, '.') {
 			buf.WriteString(tableAlias)
 			buf.WriteRune('.')
 		}

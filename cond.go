@@ -253,8 +253,7 @@ func (c *Cond) ILike(field string, value interface{}) string {
 
 	return c.Var(condBuilder{
 		Builder: func(ctx *argsCompileContext) {
-			trait := ctx.Flavor.Trait()
-			if trait != nil && trait.SupportsILike() {
+			if ctx.Flavor.Trait().SupportsILike() {
 				ctx.WriteString(field)
 				ctx.WriteString(" ILIKE ")
 				ctx.WriteValue(value)
@@ -297,8 +296,7 @@ func (c *Cond) NotILike(field string, value interface{}) string {
 
 	return c.Var(condBuilder{
 		Builder: func(ctx *argsCompileContext) {
-			trait := ctx.Flavor.Trait()
-			if trait != nil && trait.SupportsILike() {
+			if ctx.Flavor.Trait().SupportsILike() {
 				ctx.WriteString(field)
 				ctx.WriteString(" NOT ILIKE ")
 				ctx.WriteValue(value)
@@ -546,12 +544,7 @@ func (c *Cond) IsDistinctFrom(field string, value interface{}) string {
 
 	return c.Var(condBuilder{
 		Builder: func(ctx *argsCompileContext) {
-			style := CaseDistinctFrom
-			if trait := ctx.Flavor.Trait(); trait != nil {
-				style = trait.DistinctFromStyle()
-			}
-
-			switch style {
+			switch ctx.Flavor.Trait().DistinctFromStyle() {
 			case NativeDistinctFrom:
 				ctx.WriteString(field)
 				ctx.WriteString(" IS DISTINCT FROM ")
@@ -600,12 +593,7 @@ func (c *Cond) IsNotDistinctFrom(field string, value interface{}) string {
 
 	return c.Var(condBuilder{
 		Builder: func(ctx *argsCompileContext) {
-			style := CaseDistinctFrom
-			if trait := ctx.Flavor.Trait(); trait != nil {
-				style = trait.DistinctFromStyle()
-			}
-
-			switch style {
+			switch ctx.Flavor.Trait().DistinctFromStyle() {
 			case NativeDistinctFrom:
 				ctx.WriteString(field)
 				ctx.WriteString(" IS NOT DISTINCT FROM ")

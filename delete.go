@@ -26,7 +26,7 @@ func NewDeleteBuilder() *DeleteBuilder {
 }
 
 func newDeleteBuilder() *DeleteBuilder {
-	args := &Args{}
+	args := &Args{Flavor: DefaultFlavor}
 	proxy := &whereClauseProxy{}
 	return &DeleteBuilder{
 		whereClauseProxy: proxy,
@@ -264,7 +264,7 @@ func (db *DeleteBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{
 	usingTables := db.usingTables
 	trait := flavor.Trait()
 
-	if trait != nil && trait.DeleteUsingClause() {
+	if trait.DeleteUsingClause() {
 		tableNames = db.tables
 		if db.cteBuilder != nil {
 			cteNames := db.cteBuilder.tableNamesForFrom()
@@ -281,10 +281,7 @@ func (db *DeleteBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{
 
 	db.injection.WriteTo(buf, deleteMarkerAfterDeleteFrom)
 
-	returning := NoReturning
-	if trait != nil {
-		returning = trait.ReturningStyle()
-	}
+	returning := trait.ReturningStyle()
 
 	if returning == OutputClause {
 		writeReturning(buf, returning, db.returning, "DELETED.")

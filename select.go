@@ -43,7 +43,7 @@ func NewSelectBuilder() *SelectBuilder {
 }
 
 func newSelectBuilder() *SelectBuilder {
-	args := &Args{}
+	args := &Args{Flavor: DefaultFlavor}
 	proxy := &whereClauseProxy{}
 	return &SelectBuilder{
 		whereClauseProxy: proxy,
@@ -476,9 +476,7 @@ func (sb *SelectBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{
 
 	// Some flavors support OFFSET without LIMIT.
 	paginationStart := buf.Len()
-	if trait := flavor.Trait(); trait != nil {
-		trait.writePagination(buf, sb.limitVar, sb.offsetVar, len(sb.orderByCols) > 0, sb.args.Value)
-	}
+	flavor.Trait().writePagination(buf, sb.limitVar, sb.offsetVar, len(sb.orderByCols) > 0, sb.args.Value)
 
 	if buf.Len() > paginationStart {
 		sb.injection.WriteTo(buf, selectMarkerAfterLimit)

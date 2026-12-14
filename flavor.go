@@ -55,22 +55,28 @@ type Flavor int
 // lookup: it allocates nothing and is safe for concurrent use, provided no
 // goroutine calls DefineFlavor at the same time.
 //
-// Trait returns nil if f does not identify a defined flavor.
-func (f Flavor) Trait() FlavorTrait {
-	if f <= invalidFlavor || int(f) >= len(flavorTraits) {
-		return nil
+// Trait panics if f does not identify a defined flavor. Only an unchecked
+// integer conversion can produce such a value; a Flavor obtained from this
+// package or from DefineFlavor is always valid.
+func (f Flavor) Trait() *FlavorTrait {
+	if !f.valid() {
+		panic(fmt.Errorf("go-sqlbuilder: invalid flavor %d", int(f)))
 	}
 
 	return flavorTraits[f]
 }
 
+func (f Flavor) valid() bool {
+	return f > invalidFlavor && int(f) < len(flavorTraits)
+}
+
 // String returns the name of f.
 func (f Flavor) String() string {
-	if trait := f.Trait(); trait != nil {
-		return trait.Name()
+	if !f.valid() {
+		return "<invalid>"
 	}
 
-	return "<invalid>"
+	return f.Trait().Name()
 }
 
 // Interpolate parses sql returned by `Args#Compile` or `Builder`,
@@ -85,12 +91,11 @@ func (f Flavor) String() string {
 // If there are some args missing in sql, e.g. the number of placeholders are larger than len(args),
 // returns ErrMissingArgs error.
 func (f Flavor) Interpolate(sql string, args []interface{}) (string, error) {
-	trait := f.Trait()
-	if trait == nil {
+	if !f.valid() {
 		return "", ErrInterpolateNotImplemented
 	}
 
-	in := trait.interpolator()
+	in := f.Trait().interpolator()
 	if in == nil {
 		return "", ErrInterpolateNotImplemented
 	}
@@ -160,26 +165,14 @@ func (f Flavor) NewCTEQueryBuilder() *CTEQueryBuilder {
 // The quoting rules come from the flavor's trait. Custom flavors can choose
 // their identifier delimiters and escaping behavior through DefineFlavor.
 func (f Flavor) Quote(name string) string {
-	trait := f.Trait()
-	if trait == nil {
-		return name
-	}
-
-	return trait.Quote(name)
+	return f.Trait().Quote(name)
 }
 
 // PrepareInsertIgnore prepares the insert builder to build insert ignore SQL statement based on the sql flavor
 func (f Flavor) PrepareInsertIgnore(table string, ib *InsertBuilder) {
 	// The builder's flavor decides the syntax, matching the historical behavior
 	// of this method. In normal use it is the same value as the receiver.
-	flavor := ib.args.Flavor
-	trait := flavor.Trait()
-	if trait == nil {
-		// panic if the db flavor is not supported
-		panic(fmt.Errorf("unsupported db flavor: %s", flavor.String()))
-	}
-
-	trait.writeInsertIgnore(ib)
+	ib.args.Flavor.Trait().writeInsertIgnore(ib)
 
 	// Set the table and reset the marker right after insert into
 	ib.table = Escape(table)

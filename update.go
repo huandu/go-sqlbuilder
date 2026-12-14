@@ -28,7 +28,7 @@ func NewUpdateBuilder() *UpdateBuilder {
 }
 
 func newUpdateBuilder() *UpdateBuilder {
-	args := &Args{}
+	args := &Args{Flavor: DefaultFlavor}
 	proxy := &whereClauseProxy{}
 	return &UpdateBuilder{
 		whereClauseProxy: proxy,
@@ -317,7 +317,7 @@ func (ub *UpdateBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{
 	}
 
 	trait := flavor.Trait()
-	if trait != nil && trait.CTETablesAfterUpdate() {
+	if trait.CTETablesAfterUpdate() {
 		// CTE table names should be written after UPDATE keyword in MySQL.
 		tableNames := ub.TableNames()
 
@@ -341,17 +341,14 @@ func (ub *UpdateBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{
 
 	ub.injection.WriteTo(buf, updateMarkerAfterSet)
 
-	returning := NoReturning
-	if trait != nil {
-		returning = trait.ReturningStyle()
-	}
+	returning := trait.ReturningStyle()
 
 	if returning == OutputClause {
 		writeReturning(buf, returning, ub.returning, "INSERTED.")
 		ub.injection.WriteTo(buf, updateMarkerAfterReturning)
 	}
 
-	if trait == nil || !trait.CTETablesAfterUpdate() {
+	if !trait.CTETablesAfterUpdate() {
 		// For ISO SQL, CTE table names should be written after FROM keyword.
 		if ub.cteBuilder != nil {
 			cteTableNames := ub.cteBuilder.tableNamesForFrom()
@@ -363,7 +360,7 @@ func (ub *UpdateBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{
 		}
 	}
 
-	if trait != nil && trait.SupportsUpdateFrom() {
+	if trait.SupportsUpdateFrom() {
 		if len(ub.fromTables) > 0 {
 
 			if ub.cteBuilder == nil || len(ub.cteBuilder.tableNamesForFrom()) == 0 {

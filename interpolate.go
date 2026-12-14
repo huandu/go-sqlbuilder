@@ -140,7 +140,8 @@ func NewInterpolator(config *InterpolateConfig) *Interpolator {
 
 // Interpolate replaces every placeholder in sql with the encoded value of the
 // corresponding argument. flavor controls value encoding only; lexical rules
-// come from the config passed to NewInterpolator.
+// come from the config passed to NewInterpolator. flavor must be valid;
+// an unchecked integer conversion that produces an unknown Flavor panics.
 func (in *Interpolator) Interpolate(sql string, args []interface{}, flavor Flavor) (string, error) {
 	if in == nil {
 		return "", ErrInterpolateNotImplemented
@@ -162,9 +163,6 @@ func interpolateSQL(query string, args []interface{}, flavor Flavor, d *lexer.Di
 	}
 
 	trait := flavor.Trait()
-	if trait == nil {
-		trait = invalidFlavorTrait
-	}
 
 	buf := make([]byte, 0, len(query)+len(args)*20)
 	last := 0
@@ -232,7 +230,7 @@ func interpolateSQL(query string, args []interface{}, flavor Flavor, d *lexer.Di
 	return *(*string)(unsafe.Pointer(&buf)), nil
 }
 
-func encodeValue(buf []byte, arg interface{}, trait FlavorTrait) ([]byte, error) {
+func encodeValue(buf []byte, arg interface{}, trait *FlavorTrait) ([]byte, error) {
 	switch v := arg.(type) {
 	case nil:
 		buf = append(buf, "NULL"...)

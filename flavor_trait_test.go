@@ -27,9 +27,23 @@ func TestFlavorTraitPresets(t *testing.T) {
 		a.Assert(trait == flavor.Trait())
 	}
 
-	a.Assert(invalidFlavor.Trait() == nil)
-	a.Assert(Flavor(-1).Trait() == nil)
-	a.Assert(Flavor(10000).Trait() == nil)
+	for _, flavor := range []Flavor{invalidFlavor, Flavor(-1), Flavor(10000)} {
+		assertPanics(t, func() {
+			_ = flavor.Trait()
+		})
+	}
+}
+
+func assertPanics(t *testing.T, f func()) {
+	t.Helper()
+
+	defer func() {
+		if recover() == nil {
+			t.Fatal("expected panic")
+		}
+	}()
+
+	f()
 }
 
 func TestFlavorTraitNoAllocation(t *testing.T) {
@@ -56,7 +70,7 @@ func TestFlavorTraitConcurrentRead(t *testing.T) {
 			defer wg.Done()
 
 			for j := 0; j < 1000; j++ {
-				if MySQL.Trait() == nil || MySQL.Quote("a`b") != "`a``b`" {
+				if MySQL.Trait().Quote("a`b") != "`a``b`" {
 					t.Error("unexpected trait result")
 					return
 				}
@@ -73,24 +87,19 @@ func TestDefineFlavor(t *testing.T) {
 		Name:                     "BracketSQL",
 		QuoteOpen:                "[",
 		QuoteClose:               "]",
-		Placeholder:              FlavorAtNumber,
-		Pagination:               FetchPagination,
 		PaginationDefaultOrderBy: true,
-		UnionParen:               true,
 		Returning:                OutputClause,
 		Interpolate: InterpolateConfig{
 			Placeholder:             InterpolateAtNumber,
 			BracketIdent:            true,
 			BracketIdentDoubleClose: true,
 		},
-		String: StandardString,
-		Bytes:  HexNumberBytes,
+		Bytes: HexNumberBytes,
 	}
 	flavor := DefineFlavor(config)
 
 	a.Equal(flavor.String(), "BracketSQL")
 	a.Assert(flavor >= maxFlavor)
-	a.Assert(flavor.Trait() != nil)
 
 	// Bracket quoting is independent of QUOTED_IDENTIFIER.
 	a.Equal(flavor.Quote("a]b"), "[a]]b]")
@@ -139,17 +148,46 @@ func TestDefineFlavorCopiesConfig(t *testing.T) {
 	a.Equal(flavor.Quote("a>b"), "<a>>b>")
 }
 
+func TestDefineFlavorStandardDefaults(t *testing.T) {
+	a := assert.New(t)
+	flavor := DefineFlavor(&FlavorConfig{Name: "Standard"})
+	trait := flavor.Trait()
+
+	// Zero config selects standard SQL behavior.
+	a.Equal(trait.Quote("a`b"), "\"a`b\"")
+	a.Equal(trait.Quote(`a"b`), `"a""b"`)
+	a.Equal(trait.ReturningStyle(), NoReturning)
+	a.Equal(trait.DistinctFromStyle(), NativeDistinctFrom)
+	a.Assert(!trait.SupportsILike())
+	a.Assert(trait.QualifyColumns())
+	a.Assert(trait.NeedsParen())
+	a.Assert(!trait.SupportsUpdateFrom())
+	a.Assert(!trait.DeleteUsingClause())
+	a.Assert(!trait.CTETablesAfterUpdate())
+	a.Assert(!trait.MultiRowInsertAll())
+
+	a.Equal(string(trait.WriteBool(nil, true)), "TRUE")
+
+	buf, err := trait.WriteBytes(nil, []byte{0x00, 0x01, 0xab})
+	a.NilError(err)
+	a.Equal(string(buf), "X'0001AB'")
+
+	sb := flavor.NewSelectBuilder()
+	sb.Select("id").From("t").Limit(1)
+	sql, args := sb.Build()
+	a.Equal(sql, "SELECT id FROM t OFFSET 0 ROWS FETCH NEXT ? ROWS ONLY")
+	a.Equal(args, []interface{}{1})
+}
+
 func TestDefineFlavorNilConfig(t *testing.T) {
 	a := assert.New(t)
 	flavor := DefineFlavor(nil)
 
 	a.Equal(flavor.String(), "<custom>")
-	a.Assert(flavor.Trait() != nil)
-	// A zero config disables quoting and pagination.
-	a.Equal(flavor.Quote("a`b"), "a`b")
+	a.Equal(flavor.Quote("a`b"), "\"a`b\"")
 
 	sb := flavor.NewSelectBuilder()
 	sb.Select("id").From("t").Limit(1)
 	sql, _ := sb.Build()
-	a.Equal(sql, "SELECT id FROM t")
+	a.Equal(sql, "SELECT id FROM t OFFSET 0 ROWS FETCH NEXT ? ROWS ONLY")
 }

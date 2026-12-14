@@ -785,7 +785,7 @@ func TestInterpolateUnsupportedFlavor(t *testing.T) {
 }
 
 func TestFlavorInterpolateWithNilInterpolator(t *testing.T) {
-	trait := flavorTraits[MySQL].(*flavorTrait)
+	trait := flavorTraits[MySQL]
 	saved := trait.interpolate
 	trait.interpolate = nil
 	defer func() { trait.interpolate = saved }()
