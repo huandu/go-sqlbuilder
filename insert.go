@@ -106,6 +106,8 @@ func (ib *InsertBuilder) Cols(col ...string) *InsertBuilder {
 func (isb *InsertBuilder) Select(col ...string) *SelectBuilder {
 	sb := Select(col...)
 	isb.sbHolder = isb.args.Add(sb)
+	// SELECT and VALUES share the suffix position, including INSERT ALL.
+	isb.marker = insertMarkerAfterValues
 	return sb
 }
 
