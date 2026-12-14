@@ -52,7 +52,7 @@ sql := sqlbuilder.Select("id", "name").From("demo.user").
 fmt.Println(sql)
 
 // Output:
-// SELECT id, name FROM demo.user WHERE status = 1 LIMIT 10
+// SELECT id, name FROM demo.user WHERE status = 1 LIMIT ?
 ```
 
 In common scenarios, it is necessary to escape all user inputs. To achieve this, initialize a builder at the outset.
@@ -236,7 +236,7 @@ sb := sqlbuilder.NewSelectBuilder()
 sb.Select("id", "name", "score").From("users")
 sb.OrderByDesc("score").OrderByAsc("name")
 
-sql, args := sb.Build()
+sql, _ := sb.Build()
 fmt.Println(sql)
 
 // Output:
@@ -462,7 +462,7 @@ fromSb := sqlbuilder.NewSelectBuilder()
 statusSb := sqlbuilder.NewSelectBuilder()
 
 sb.Select("id")
-sb.From(sb.BuilderAs(fromSb, "user")))
+sb.From(sb.BuilderAs(fromSb, "user"))
 sb.Where(sb.In("status", statusSb))
 
 fromSb.Select("id").From("user").Where(fromSb.GreaterThan("level", 4))
