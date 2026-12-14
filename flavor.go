@@ -58,7 +58,7 @@ type Flavor int
 // Trait panics if f does not identify a defined flavor. Only an unchecked
 // integer conversion can produce such a value; a Flavor obtained from this
 // package or from DefineFlavor is always valid.
-func (f Flavor) Trait() *FlavorTrait {
+func (f Flavor) Trait() FlavorTrait {
 	if !f.valid() {
 		panic(fmt.Errorf("go-sqlbuilder: invalid flavor %d", int(f)))
 	}

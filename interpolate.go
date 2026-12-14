@@ -230,7 +230,7 @@ func interpolateSQL(query string, args []interface{}, flavor Flavor, d *lexer.Di
 	return *(*string)(unsafe.Pointer(&buf)), nil
 }
 
-func encodeValue(buf []byte, arg interface{}, trait *FlavorTrait) ([]byte, error) {
+func encodeValue(buf []byte, arg interface{}, trait FlavorTrait) ([]byte, error) {
 	switch v := arg.(type) {
 	case nil:
 		buf = append(buf, "NULL"...)

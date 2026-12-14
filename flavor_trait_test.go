@@ -4,6 +4,7 @@
 package sqlbuilder
 
 import (
+	"reflect"
 	"sync"
 	"testing"
 
@@ -19,7 +20,6 @@ func TestFlavorTraitPresets(t *testing.T) {
 
 	for _, flavor := range flavors {
 		trait := flavor.Trait()
-		a.Assert(trait != nil)
 		a.Equal(trait.Name(), flavor.String())
 
 		// Trait is a static table lookup, so repeated calls return the same
@@ -270,4 +270,19 @@ func TestFlavorDeriveDefaults(t *testing.T) {
 	derived := MySQL.Derive()
 	a.Equal(derived.String(), "MySQL")
 	a.Equal(derived.Quote("a`b"), "`a``b`")
+}
+
+func TestFlavorTraitLayout(t *testing.T) {
+	// FlavorTrait is deliberately a two-pointer value, like string, so that
+	// Flavor.Trait can return it by value without copying the config.
+	typ := reflect.TypeOf(FlavorTrait{})
+	if typ.NumField() != 2 {
+		t.Fatalf("FlavorTrait has %d fields, want 2 pointers", typ.NumField())
+	}
+
+	for i := 0; i < typ.NumField(); i++ {
+		if kind := typ.Field(i).Type.Kind(); kind != reflect.Ptr {
+			t.Fatalf("FlavorTrait field %d has kind %v, want pointer", i, kind)
+		}
+	}
 }

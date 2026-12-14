@@ -204,19 +204,21 @@ type FlavorConfig struct {
 // from Flavor.Trait; use DefineFlavor to register a FlavorConfig. The zero
 // value is not a usable trait.
 //
-// The config is hidden so a trait cannot be modified after construction.
+// Like string, FlavorTrait is a small value type holding two pointers. It is
+// cheap and safe to copy by value, while the pointed-to config and
+// interpolator remain immutable and shared.
 type FlavorTrait struct {
-	config      FlavorConfig
+	config      *FlavorConfig
 	interpolate *Interpolator
 }
 
 // Name returns the flavor name.
-func (t *FlavorTrait) Name() string {
+func (t FlavorTrait) Name() string {
 	return t.config.Name
 }
 
 // Quote quotes name using the flavor's identifier delimiters.
-func (t *FlavorTrait) Quote(name string) string {
+func (t FlavorTrait) Quote(name string) string {
 	close := t.config.QuoteClose
 	if t.config.QuoteOpen == "" || close == "" {
 		return name
@@ -233,7 +235,7 @@ func (t *FlavorTrait) Quote(name string) string {
 	return t.config.QuoteOpen + name + close
 }
 
-func (t *FlavorTrait) writePlaceholder(ctx *argsCompileContext, index int) {
+func (t FlavorTrait) writePlaceholder(ctx *argsCompileContext, index int) {
 	switch t.config.Interpolate.Placeholder {
 	case InterpolateQuestionMark:
 		ctx.WriteRune('?')
@@ -251,7 +253,7 @@ func (t *FlavorTrait) writePlaceholder(ctx *argsCompileContext, index int) {
 	}
 }
 
-func (t *FlavorTrait) writeInsertIgnore(ib *InsertBuilder) {
+func (t FlavorTrait) writeInsertIgnore(ib *InsertBuilder) {
 	ib.verb = t.config.InsertIgnoreVerb
 
 	if t.config.InsertIgnoreSuffix != "" {
@@ -262,7 +264,7 @@ func (t *FlavorTrait) writeInsertIgnore(ib *InsertBuilder) {
 	}
 }
 
-func (t *FlavorTrait) writePagination(buf *stringBuilder, limit, offset string, hasOrderBy bool, valueOf func(string) interface{}) {
+func (t FlavorTrait) writePagination(buf *stringBuilder, limit, offset string, hasOrderBy bool, valueOf func(string) interface{}) {
 	hasLimit := len(limit) > 0
 	hasOffset := len(offset) > 0
 
@@ -353,35 +355,35 @@ func (t *FlavorTrait) writePagination(buf *stringBuilder, limit, offset string, 
 }
 
 // NeedsParen reports whether UNION members need parentheses.
-func (t *FlavorTrait) NeedsParen() bool {
+func (t FlavorTrait) NeedsParen() bool {
 	return !t.config.BareUnion
 }
 
 // NeedsNestedSelect reports whether a paginated UNION needs an outer SELECT.
-func (t *FlavorTrait) NeedsNestedSelect(hasLimit, hasOffset bool) bool {
+func (t FlavorTrait) NeedsNestedSelect(hasLimit, hasOffset bool) bool {
 	return t.config.UnionNestedSelect &&
 		(hasLimit || (hasOffset && t.config.UnionNestedSelectWithoutLimit))
 }
 
 // QualifyColumns reports whether selected columns should be prefixed with the
 // table alias.
-func (t *FlavorTrait) QualifyColumns() bool {
+func (t FlavorTrait) QualifyColumns() bool {
 	return !t.config.OmitColumnQualifier
 }
 
 // CTETablesAfterUpdate reports whether CTE table names are written after the
 // UPDATE keyword instead of after FROM.
-func (t *FlavorTrait) CTETablesAfterUpdate() bool {
+func (t FlavorTrait) CTETablesAfterUpdate() bool {
 	return t.config.CTETablesAfterUpdate
 }
 
 // SupportsUpdateFrom reports whether the flavor accepts "UPDATE ... FROM".
-func (t *FlavorTrait) SupportsUpdateFrom() bool {
+func (t FlavorTrait) SupportsUpdateFrom() bool {
 	return t.config.SupportsUpdateFrom
 }
 
 // ReturningStyle returns the flavor's returning syntax.
-func (t *FlavorTrait) ReturningStyle() ReturningStyle {
+func (t FlavorTrait) ReturningStyle() ReturningStyle {
 	return t.config.Returning
 }
 
@@ -403,28 +405,28 @@ func writeReturning(buf *stringBuilder, style ReturningStyle, cols []string, out
 }
 
 // DeleteUsingClause reports whether extra delete tables use a USING clause.
-func (t *FlavorTrait) DeleteUsingClause() bool {
+func (t FlavorTrait) DeleteUsingClause() bool {
 	return t.config.DeleteUsingClause
 }
 
 // MultiRowInsertAll reports whether multiple VALUES rows use Oracle's
 // INSERT ALL form.
-func (t *FlavorTrait) MultiRowInsertAll() bool {
+func (t FlavorTrait) MultiRowInsertAll() bool {
 	return t.config.MultiRowInsertAll
 }
 
 // SupportsILike reports whether the flavor has a native ILIKE operator.
-func (t *FlavorTrait) SupportsILike() bool {
+func (t FlavorTrait) SupportsILike() bool {
 	return t.config.SupportsILike
 }
 
 // DistinctFromStyle returns the flavor's IS DISTINCT FROM syntax.
-func (t *FlavorTrait) DistinctFromStyle() DistinctFromStyle {
+func (t FlavorTrait) DistinctFromStyle() DistinctFromStyle {
 	return t.config.DistinctFrom
 }
 
 // WriteTime appends the SQL literal for v.
-func (t *FlavorTrait) WriteTime(buf []byte, v time.Time) []byte {
+func (t FlavorTrait) WriteTime(buf []byte, v time.Time) []byte {
 	if v.IsZero() {
 		return append(buf, "'0000-00-00'"...)
 	}
@@ -441,7 +443,7 @@ func (t *FlavorTrait) WriteTime(buf []byte, v time.Time) []byte {
 }
 
 // WriteBool appends the SQL literal for v.
-func (t *FlavorTrait) WriteBool(buf []byte, v bool) []byte {
+func (t FlavorTrait) WriteBool(buf []byte, v bool) []byte {
 	if t.config.BoolAsNumber {
 		if v {
 			return append(buf, '1')
@@ -456,7 +458,7 @@ func (t *FlavorTrait) WriteBool(buf []byte, v bool) []byte {
 }
 
 // WriteBytes appends the SQL literal for a byte slice.
-func (t *FlavorTrait) WriteBytes(buf []byte, data []byte) ([]byte, error) {
+func (t FlavorTrait) WriteBytes(buf []byte, data []byte) ([]byte, error) {
 	switch t.config.Bytes {
 	case XHexBytes:
 		buf = append(buf, "X'"...)
@@ -490,7 +492,7 @@ func (t *FlavorTrait) WriteBytes(buf []byte, data []byte) ([]byte, error) {
 }
 
 // WriteString appends the SQL literal for s.
-func (t *FlavorTrait) WriteString(buf []byte, s string) []byte {
+func (t FlavorTrait) WriteString(buf []byte, s string) []byte {
 	switch t.config.String {
 	case StandardString, UnicodeStandardString:
 		if t.config.String == UnicodeStandardString {
@@ -581,7 +583,7 @@ func (t *FlavorTrait) WriteString(buf []byte, s string) []byte {
 	return append(buf, '\'')
 }
 
-func (t *FlavorTrait) writeControlByte(buf []byte, v rune, escaped string) []byte {
+func (t FlavorTrait) writeControlByte(buf []byte, v rune, escaped string) []byte {
 	if t.config.String == SQLiteString {
 		return append(buf, byte(v))
 	}
@@ -589,7 +591,7 @@ func (t *FlavorTrait) writeControlByte(buf []byte, v rune, escaped string) []byt
 }
 
 // WriteFloat appends the SQL literal for f.
-func (t *FlavorTrait) WriteFloat(buf []byte, f float64, bitSize int) []byte {
+func (t FlavorTrait) WriteFloat(buf []byte, f float64, bitSize int) []byte {
 	if t.config.Float == ClickHouseFloat {
 		switch {
 		case math.IsNaN(f):
@@ -611,7 +613,7 @@ func (t *FlavorTrait) WriteFloat(buf []byte, f float64, bitSize int) []byte {
 	return buf
 }
 
-func (t *FlavorTrait) interpolator() *Interpolator {
+func (t FlavorTrait) interpolator() *Interpolator {
 	return t.interpolate
 }
 
@@ -787,8 +789,8 @@ var flavorConfigs = []*FlavorConfig{
 	},
 }
 
-var flavorTraits = func() []*FlavorTrait {
-	traits := make([]*FlavorTrait, len(flavorConfigs))
+var flavorTraits = func() []FlavorTrait {
+	traits := make([]FlavorTrait, len(flavorConfigs))
 
 	for i, config := range flavorConfigs {
 		if config != nil {
@@ -799,7 +801,7 @@ var flavorTraits = func() []*FlavorTrait {
 	return traits
 }()
 
-func newFlavorTrait(config *FlavorConfig) *FlavorTrait {
+func newFlavorTrait(config *FlavorConfig) FlavorTrait {
 	c := *config
 
 	if c.Name == "" {
@@ -828,8 +830,8 @@ func newFlavorTrait(config *FlavorConfig) *FlavorTrait {
 		c.TimeFormat = "'2006-01-02 15:04:05.999999'"
 	}
 
-	return &FlavorTrait{
-		config:      c,
+	return FlavorTrait{
+		config:      &c,
 		interpolate: NewInterpolator(&c.Interpolate),
 	}
 }
@@ -873,7 +875,7 @@ type FlavorOption func(*FlavorConfig)
 // Derive is NOT thread-safe for the same reason as DefineFlavor: it appends to
 // the global trait table. Define derived flavors during initialization.
 func (f Flavor) Derive(options ...FlavorOption) Flavor {
-	config := f.Trait().config
+	config := *f.Trait().config
 
 	for _, option := range options {
 		if option != nil {

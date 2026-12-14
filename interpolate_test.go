@@ -762,7 +762,6 @@ func TestFlavorInterpolatorsUsePresets(t *testing.T) {
 
 		a.Assert(flavor < maxFlavor)
 		trait := flavor.Trait()
-		a.Assert(trait != nil)
 		in := trait.interpolator()
 		a.Assert(in != nil)
 
@@ -785,7 +784,7 @@ func TestInterpolateUnsupportedFlavor(t *testing.T) {
 }
 
 func TestFlavorInterpolateWithNilInterpolator(t *testing.T) {
-	trait := flavorTraits[MySQL]
+	trait := &flavorTraits[MySQL]
 	saved := trait.interpolate
 	trait.interpolate = nil
 	defer func() { trait.interpolate = saved }()
