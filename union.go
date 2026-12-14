@@ -4,7 +4,6 @@
 package sqlbuilder
 
 import (
-	"fmt"
 	"reflect"
 
 	"github.com/huandu/go-clone"
@@ -29,7 +28,7 @@ func NewUnionBuilder() *UnionBuilder {
 
 func newUnionBuilder() *UnionBuilder {
 	return &UnionBuilder{
-		args:      &Args{},
+		args:      &Args{Flavor: DefaultFlavor},
 		injection: newInjection(),
 	}
 }
@@ -198,11 +197,11 @@ func (ub *UnionBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{}
 	buf := newStringBuilder()
 	ub.injection.WriteTo(buf, unionMarkerInit)
 
-	nestedSelect := (flavor == Oracle && (len(ub.limitVar) > 0 || len(ub.offsetVar) > 0)) ||
-		(flavor == Informix && len(ub.limitVar) > 0)
+	trait := flavor.Trait()
+	nestedSelect := trait.NeedsNestedSelect(len(ub.limitVar) > 0, len(ub.offsetVar) > 0)
 
 	if len(ub.builderVars) > 0 {
-		needParen := flavor != SQLite
+		needParen := trait.NeedsParen()
 
 		if nestedSelect {
 			buf.WriteLeadingString("SELECT * FROM (")
@@ -251,116 +250,7 @@ func (ub *UnionBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{}
 
 	// Some flavors support OFFSET without LIMIT.
 	paginationStart := buf.Len()
-	switch flavor {
-	case MySQL, SQLite, ClickHouse:
-		if len(ub.limitVar) > 0 {
-			buf.WriteLeadingString("LIMIT ")
-			buf.WriteString(ub.limitVar)
-
-			if len(ub.offsetVar) > 0 {
-				buf.WriteLeadingString("OFFSET ")
-				buf.WriteString(ub.offsetVar)
-			}
-		}
-
-	case CQL:
-		if len(ub.limitVar) > 0 {
-			buf.WriteLeadingString("LIMIT ")
-			buf.WriteString(ub.limitVar)
-		}
-
-	case PostgreSQL:
-		if len(ub.limitVar) > 0 {
-			buf.WriteLeadingString("LIMIT ")
-			buf.WriteString(ub.limitVar)
-		}
-
-		if len(ub.offsetVar) > 0 {
-			buf.WriteLeadingString("OFFSET ")
-			buf.WriteString(ub.offsetVar)
-		}
-
-	case Presto:
-		// There might be a hidden constraint in Presto requiring offset to be set before limit.
-		// The select statement documentation (https://prestodb.io/docs/current/sql/select.html)
-		// puts offset before limit, and Trino, which is based on Presto, seems
-		// to require this specific order.
-		if len(ub.offsetVar) > 0 {
-			buf.WriteLeadingString("OFFSET ")
-			buf.WriteString(ub.offsetVar)
-		}
-
-		if len(ub.limitVar) > 0 {
-			buf.WriteLeadingString("LIMIT ")
-			buf.WriteString(ub.limitVar)
-		}
-
-	case SQLServer:
-		// If ORDER BY is not set, sort column #1 by default.
-		// It's required to make OFFSET...FETCH work.
-		if len(ub.orderByCols) == 0 && (len(ub.limitVar) > 0 || len(ub.offsetVar) > 0) {
-			buf.WriteLeadingString("ORDER BY 1")
-		}
-
-		if len(ub.offsetVar) > 0 {
-			buf.WriteLeadingString("OFFSET ")
-			buf.WriteString(ub.offsetVar)
-			buf.WriteString(" ROWS")
-		}
-
-		if len(ub.limitVar) > 0 {
-			if len(ub.offsetVar) == 0 {
-				buf.WriteLeadingString("OFFSET 0 ROWS")
-			}
-
-			buf.WriteLeadingString("FETCH NEXT ")
-			buf.WriteString(ub.limitVar)
-			buf.WriteString(" ROWS ONLY")
-		}
-
-	case Oracle:
-		// It's required to make OFFSET...FETCH work.
-		if len(ub.offsetVar) > 0 {
-			buf.WriteLeadingString("OFFSET ")
-			buf.WriteString(ub.offsetVar)
-			buf.WriteString(" ROWS")
-		}
-
-		if len(ub.limitVar) > 0 {
-			if len(ub.offsetVar) == 0 {
-				buf.WriteLeadingString("OFFSET 0 ROWS")
-			}
-
-			buf.WriteLeadingString("FETCH NEXT ")
-			buf.WriteString(ub.limitVar)
-			buf.WriteString(" ROWS ONLY")
-		}
-
-	case Informix:
-		// [SKIP N] FIRST M
-		// M must be greater than 0
-		if len(ub.limitVar) > 0 {
-			if len(ub.offsetVar) > 0 {
-				buf.WriteLeadingString("SKIP ")
-				buf.WriteString(ub.offsetVar)
-			}
-
-			buf.WriteLeadingString("FIRST ")
-			buf.WriteString(ub.limitVar)
-		}
-
-	case Doris:
-		// #192: Doris doesn't support ? in OFFSET and LIMIT.
-		if len(ub.limitVar) > 0 {
-			buf.WriteLeadingString("LIMIT ")
-			buf.WriteString(fmt.Sprint(ub.args.Value(ub.limitVar)))
-
-			if len(ub.offsetVar) > 0 {
-				buf.WriteLeadingString("OFFSET ")
-				buf.WriteString(fmt.Sprint(ub.args.Value(ub.offsetVar)))
-			}
-		}
-	}
+	trait.writePagination(buf, ub.limitVar, ub.offsetVar, len(ub.orderByCols) > 0, ub.args.Value)
 
 	if buf.Len() > paginationStart {
 		ub.injection.WriteTo(buf, unionMarkerAfterLimit)

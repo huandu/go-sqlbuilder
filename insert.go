@@ -25,7 +25,7 @@ func NewInsertBuilder() *InsertBuilder {
 }
 
 func newInsertBuilder() *InsertBuilder {
-	args := &Args{}
+	args := &Args{Flavor: DefaultFlavor}
 	return &InsertBuilder{
 		verb:      "INSERT",
 		args:      args,
@@ -153,7 +153,8 @@ func (ib *InsertBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{
 	buf := newStringBuilder()
 	ib.injection.WriteTo(buf, insertMarkerInit)
 
-	if len(ib.values) > 1 && flavor == Oracle {
+	trait := flavor.Trait()
+	if len(ib.values) > 1 && trait.MultiRowInsertAll() {
 		buf.WriteLeadingString(ib.verb)
 		buf.WriteString(" ALL")
 
@@ -200,12 +201,10 @@ func (ib *InsertBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{
 		ib.injection.WriteTo(buf, insertMarkerAfterCols)
 	}
 
-	if flavor == SQLServer {
-		if len(ib.returning) > 0 {
-			buf.WriteLeadingString("OUTPUT ")
-			buf.WriteStringsPrefixed("INSERTED.", ib.returning, ", ")
-		}
+	returning := trait.ReturningStyle()
 
+	if returning == OutputClause {
+		writeReturning(buf, returning, ib.returning, "INSERTED.")
 		ib.injection.WriteTo(buf, insertMarkerAfterReturning)
 	}
 
@@ -227,12 +226,8 @@ func (ib *InsertBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{
 
 	ib.injection.WriteTo(buf, insertMarkerAfterValues)
 
-	if flavor == PostgreSQL || flavor == SQLite {
-		if len(ib.returning) > 0 {
-			buf.WriteLeadingString("RETURNING ")
-			buf.WriteStrings(ib.returning, ", ")
-		}
-
+	if returning == ReturningClause {
+		writeReturning(buf, returning, ib.returning, "")
 		ib.injection.WriteTo(buf, insertMarkerAfterReturning)
 	}
 

@@ -26,7 +26,7 @@ func WithRecursive(tables ...*CTEQueryBuilder) *CTEBuilder {
 
 func newCTEBuilder() *CTEBuilder {
 	return &CTEBuilder{
-		args:      &Args{},
+		args:      &Args{Flavor: DefaultFlavor},
 		injection: newInjection(),
 	}
 }

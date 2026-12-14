@@ -43,7 +43,7 @@ func NewSelectBuilder() *SelectBuilder {
 }
 
 func newSelectBuilder() *SelectBuilder {
-	args := &Args{}
+	args := &Args{Flavor: DefaultFlavor}
 	proxy := &whereClauseProxy{}
 	return &SelectBuilder{
 		whereClauseProxy: proxy,
@@ -86,16 +86,16 @@ type SelectBuilder struct {
 	cteBuilderVar string
 	cteBuilder    *CTEBuilder
 
-	distinct    bool
-	tables      []string
-	selectCols  []string
-	joinOptions []JoinOption
-	joinTables  []string
-	joinExprs   [][]string
-	havingExprs []string
-	groupByCols []string
-	orderByCols []string
-	order       string
+	distinct      bool
+	tables        []string
+	selectCols    []string
+	joinOptions   []JoinOption
+	joinTables    []string
+	joinExprs     [][]string
+	havingExprs   []string
+	groupByCols   []string
+	orderByCols   []string
+	order         string
 	limitVar      string
 	offsetVar     string
 	forWhat       string
@@ -476,115 +476,7 @@ func (sb *SelectBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{
 
 	// Some flavors support OFFSET without LIMIT.
 	paginationStart := buf.Len()
-	switch flavor {
-	case MySQL, SQLite, ClickHouse:
-		if len(sb.limitVar) > 0 {
-			buf.WriteLeadingString("LIMIT ")
-			buf.WriteString(sb.limitVar)
-
-			if len(sb.offsetVar) > 0 {
-				buf.WriteLeadingString("OFFSET ")
-				buf.WriteString(sb.offsetVar)
-			}
-		}
-
-	case CQL:
-		if len(sb.limitVar) > 0 {
-			buf.WriteLeadingString("LIMIT ")
-			buf.WriteString(sb.limitVar)
-		}
-
-	case PostgreSQL:
-		if len(sb.limitVar) > 0 {
-			buf.WriteLeadingString("LIMIT ")
-			buf.WriteString(sb.limitVar)
-		}
-
-		if len(sb.offsetVar) > 0 {
-			buf.WriteLeadingString("OFFSET ")
-			buf.WriteString(sb.offsetVar)
-		}
-
-	case Presto:
-		// There might be a hidden constraint in Presto requiring offset to be set before limit.
-		// The select statement documentation (https://prestodb.io/docs/current/sql/select.html)
-		// puts offset before limit, and Trino, which is based on Presto, seems
-		// to require this specific order.
-		if len(sb.offsetVar) > 0 {
-			buf.WriteLeadingString("OFFSET ")
-			buf.WriteString(sb.offsetVar)
-		}
-
-		if len(sb.limitVar) > 0 {
-			buf.WriteLeadingString("LIMIT ")
-			buf.WriteString(sb.limitVar)
-		}
-
-	case SQLServer:
-		// If ORDER BY is not set, sort column #1 by default.
-		// It's required to make OFFSET...FETCH work.
-		if len(sb.orderByCols) == 0 && (len(sb.limitVar) > 0 || len(sb.offsetVar) > 0) {
-			buf.WriteLeadingString("ORDER BY 1")
-		}
-
-		if len(sb.offsetVar) > 0 {
-			buf.WriteLeadingString("OFFSET ")
-			buf.WriteString(sb.offsetVar)
-			buf.WriteString(" ROWS")
-		}
-
-		if len(sb.limitVar) > 0 {
-			if len(sb.offsetVar) == 0 {
-				buf.WriteLeadingString("OFFSET 0 ROWS")
-			}
-
-			buf.WriteLeadingString("FETCH NEXT ")
-			buf.WriteString(sb.limitVar)
-			buf.WriteString(" ROWS ONLY")
-		}
-
-	case Oracle:
-		if len(sb.offsetVar) > 0 {
-			buf.WriteLeadingString("OFFSET ")
-			buf.WriteString(sb.offsetVar)
-			buf.WriteString(" ROWS")
-		}
-
-		if len(sb.limitVar) > 0 {
-			if len(sb.offsetVar) == 0 {
-				buf.WriteLeadingString("OFFSET 0 ROWS")
-			}
-
-			buf.WriteLeadingString("FETCH NEXT ")
-			buf.WriteString(sb.limitVar)
-			buf.WriteString(" ROWS ONLY")
-		}
-
-	case Informix:
-		// [SKIP N] FIRST M
-		// M must be greater than 0
-		if len(sb.limitVar) > 0 {
-			if len(sb.offsetVar) > 0 {
-				buf.WriteLeadingString("SKIP ")
-				buf.WriteString(sb.offsetVar)
-			}
-
-			buf.WriteLeadingString("FIRST ")
-			buf.WriteString(sb.limitVar)
-		}
-
-	case Doris:
-		// #192: Doris doesn't support ? in OFFSET and LIMIT.
-		if len(sb.limitVar) > 0 {
-			buf.WriteLeadingString("LIMIT ")
-			buf.WriteString(fmt.Sprint(sb.args.Value(sb.limitVar)))
-
-			if len(sb.offsetVar) > 0 {
-				buf.WriteLeadingString("OFFSET ")
-				buf.WriteString(fmt.Sprint(sb.args.Value(sb.offsetVar)))
-			}
-		}
-	}
+	flavor.Trait().writePagination(buf, sb.limitVar, sb.offsetVar, len(sb.orderByCols) > 0, sb.args.Value)
 
 	if buf.Len() > paginationStart {
 		sb.injection.WriteTo(buf, selectMarkerAfterLimit)

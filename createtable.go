@@ -22,7 +22,7 @@ func NewCreateTableBuilder() *CreateTableBuilder {
 }
 
 func newCreateTableBuilder() *CreateTableBuilder {
-	args := &Args{}
+	args := &Args{Flavor: DefaultFlavor}
 	return &CreateTableBuilder{
 		verb:      "CREATE TABLE",
 		args:      args,

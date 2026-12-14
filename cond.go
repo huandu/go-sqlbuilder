@@ -253,13 +253,11 @@ func (c *Cond) ILike(field string, value interface{}) string {
 
 	return c.Var(condBuilder{
 		Builder: func(ctx *argsCompileContext) {
-			switch ctx.Flavor {
-			case PostgreSQL, ClickHouse:
+			if ctx.Flavor.Trait().SupportsILike() {
 				ctx.WriteString(field)
 				ctx.WriteString(" ILIKE ")
 				ctx.WriteValue(value)
-
-			default:
+			} else {
 				// Use LOWER to simulate ILIKE.
 				ctx.WriteString("LOWER(")
 				ctx.WriteString(field)
@@ -298,13 +296,11 @@ func (c *Cond) NotILike(field string, value interface{}) string {
 
 	return c.Var(condBuilder{
 		Builder: func(ctx *argsCompileContext) {
-			switch ctx.Flavor {
-			case PostgreSQL, ClickHouse:
+			if ctx.Flavor.Trait().SupportsILike() {
 				ctx.WriteString(field)
 				ctx.WriteString(" NOT ILIKE ")
 				ctx.WriteValue(value)
-
-			default:
+			} else {
 				// Use LOWER to simulate ILIKE.
 				ctx.WriteString("LOWER(")
 				ctx.WriteString(field)
@@ -548,13 +544,13 @@ func (c *Cond) IsDistinctFrom(field string, value interface{}) string {
 
 	return c.Var(condBuilder{
 		Builder: func(ctx *argsCompileContext) {
-			switch ctx.Flavor {
-			case PostgreSQL, SQLite, SQLServer:
+			switch ctx.Flavor.Trait().DistinctFromStyle() {
+			case NativeDistinctFrom:
 				ctx.WriteString(field)
 				ctx.WriteString(" IS DISTINCT FROM ")
 				ctx.WriteValue(value)
 
-			case MySQL:
+			case NullSafeEqualDistinctFrom:
 				ctx.WriteString("NOT ")
 				ctx.WriteString(field)
 				ctx.WriteString(" <=> ")
@@ -597,13 +593,13 @@ func (c *Cond) IsNotDistinctFrom(field string, value interface{}) string {
 
 	return c.Var(condBuilder{
 		Builder: func(ctx *argsCompileContext) {
-			switch ctx.Flavor {
-			case PostgreSQL, SQLite, SQLServer:
+			switch ctx.Flavor.Trait().DistinctFromStyle() {
+			case NativeDistinctFrom:
 				ctx.WriteString(field)
 				ctx.WriteString(" IS NOT DISTINCT FROM ")
 				ctx.WriteValue(value)
 
-			case MySQL:
+			case NullSafeEqualDistinctFrom:
 				ctx.WriteString(field)
 				ctx.WriteString(" <=> ")
 				ctx.WriteValue(value)

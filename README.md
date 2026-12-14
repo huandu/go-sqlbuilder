@@ -255,6 +255,42 @@ By default, all builders utilize `DefaultFlavor` for SQL construction, with `MyS
 
 For greater readibility, `PostgreSQL.NewSelectBuilder()` can be used to instantiate a `SelectBuilder` with the `PostgreSQL` flavor. All builders can be created in this way.
 
+#### Defining a custom flavor
+
+Every flavor is backed by an immutable `FlavorTrait`. `Flavor.Trait()` returns it by value: like `string`, the trait holds two pointers and is cheap and safe to copy. The lookup is a static table index with no allocation and is safe for concurrent use. A `FlavorConfig` only lists the deviations from standard SQL: zero values mean ANSI/ISO behavior (double-quoted identifiers, `?` parameters, `OFFSET ... FETCH`, native `IS DISTINCT FROM`, `X'...'` binary literals, and so on). To add a flavor, fill a `FlavorConfig` and register it:
+
+```go
+bracket := sqlbuilder.DefineFlavor(&sqlbuilder.FlavorConfig{
+    Name:                     "BracketSQL",
+    QuoteOpen:                "[",
+    QuoteClose:               "]",
+    PaginationDefaultOrderBy: true,
+    Returning:                sqlbuilder.OutputClause,
+    Interpolate: sqlbuilder.InterpolateConfig{
+        Placeholder:             sqlbuilder.InterpolateAtNumber,
+        BracketIdent:            true,
+        BracketIdentDoubleClose: true,
+    },
+})
+
+name := bracket.Quote("a]b") // [a]]b]
+```
+
+`DefineFlavor` appends the new trait and returns its `Flavor`. It is **not** thread-safe: define custom flavors during initialization, before other goroutines use them. The config is copied, so the caller may reuse or modify it afterwards.
+
+To adjust an existing flavor without repeating its whole config, use `Flavor.Derive`. The callback only changes the fields it assigns; every other field keeps the base flavor's effective behavior:
+
+```go
+bracketSQLServer := sqlbuilder.SQLServer.Derive(func(c *sqlbuilder.FlavorConfig) {
+    c.Name = "SQLServerBracket"
+    c.QuoteOpen, c.QuoteClose = "[", "]"
+})
+
+name := bracketSQLServer.Quote("a]b") // [a]]b]
+```
+
+Assigning a zero value inside the callback explicitly resets that field to standard SQL behavior, while leaving it untouched keeps the base value. `Derive` is **not** thread-safe either.
+
 ### Using `Struct` as a light weight ORM
 
 `Struct` encapsulates type information and struct fields, serving as a builder factory. Utilizing `Struct` methods, one can generate `SELECT`/`INSERT`/`UPDATE`/`DELETE` builders that are pre-configured for use with the struct, thereby conserving time and mitigating the risk of typographical errors in column name entries.
