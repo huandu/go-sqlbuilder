@@ -255,6 +255,32 @@ By default, all builders utilize `DefaultFlavor` for SQL construction, with `MyS
 
 For greater readibility, `PostgreSQL.NewSelectBuilder()` can be used to instantiate a `SelectBuilder` with the `PostgreSQL` flavor. All builders can be created in this way.
 
+#### Defining a custom flavor
+
+Every flavor is backed by an immutable `FlavorTrait`. `Flavor.Trait()` returns it with a static table lookup, without any allocation, and is safe for concurrent use. To add a flavor, fill a `FlavorConfig` and register it:
+
+```go
+bracket := sqlbuilder.DefineFlavor(&sqlbuilder.FlavorConfig{
+    Name:                     "BracketSQL",
+    QuoteOpen:                "[",
+    QuoteClose:               "]",
+    Placeholder:              sqlbuilder.FlavorAtNumber,
+    Pagination:               sqlbuilder.FetchPagination,
+    PaginationDefaultOrderBy: true,
+    UnionParen:               true,
+    Returning:                sqlbuilder.OutputClause,
+    Interpolate: sqlbuilder.InterpolateConfig{
+        Placeholder:             sqlbuilder.InterpolateAtNumber,
+        BracketIdent:            true,
+        BracketIdentDoubleClose: true,
+    },
+})
+
+name := bracket.Quote("a]b") // [a]]b]
+```
+
+`DefineFlavor` appends the new trait and returns its `Flavor`. It is **not** thread-safe: define custom flavors during initialization, before other goroutines use them. The config is copied, so the caller may reuse or modify it afterwards.
+
 ### Using `Struct` as a light weight ORM
 
 `Struct` encapsulates type information and struct fields, serving as a builder factory. Utilizing `Struct` methods, one can generate `SELECT`/`INSERT`/`UPDATE`/`DELETE` builders that are pre-configured for use with the struct, thereby conserving time and mitigating the risk of typographical errors in column name entries.

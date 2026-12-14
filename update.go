@@ -316,8 +316,8 @@ func (ub *UpdateBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{
 		ub.injection.WriteTo(buf, updateMarkerAfterWith)
 	}
 
-	switch flavor {
-	case MySQL:
+	trait := flavor.Trait()
+	if trait != nil && trait.CTETablesAfterUpdate() {
 		// CTE table names should be written after UPDATE keyword in MySQL.
 		tableNames := ub.TableNames()
 
@@ -325,8 +325,7 @@ func (ub *UpdateBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{
 			buf.WriteLeadingString("UPDATE ")
 			buf.WriteStrings(tableNames, ", ")
 		}
-
-	default:
+	} else {
 		if len(ub.tables) > 0 {
 			buf.WriteLeadingString("UPDATE ")
 			buf.WriteStrings(ub.tables, ", ")
@@ -342,16 +341,17 @@ func (ub *UpdateBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{
 
 	ub.injection.WriteTo(buf, updateMarkerAfterSet)
 
-	if flavor == SQLServer {
-		if len(ub.returning) > 0 {
-			buf.WriteLeadingString("OUTPUT ")
-			buf.WriteStringsPrefixed("INSERTED.", ub.returning, ", ")
-		}
+	returning := NoReturning
+	if trait != nil {
+		returning = trait.ReturningStyle()
+	}
 
+	if returning == OutputClause {
+		writeReturning(buf, returning, ub.returning, "INSERTED.")
 		ub.injection.WriteTo(buf, updateMarkerAfterReturning)
 	}
 
-	if flavor != MySQL {
+	if trait == nil || !trait.CTETablesAfterUpdate() {
 		// For ISO SQL, CTE table names should be written after FROM keyword.
 		if ub.cteBuilder != nil {
 			cteTableNames := ub.cteBuilder.tableNamesForFrom()
@@ -363,7 +363,7 @@ func (ub *UpdateBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{
 		}
 	}
 
-	if flavor == PostgreSQL || flavor == SQLite || flavor == SQLServer {
+	if trait != nil && trait.SupportsUpdateFrom() {
 		if len(ub.fromTables) > 0 {
 
 			if ub.cteBuilder == nil || len(ub.cteBuilder.tableNamesForFrom()) == 0 {
@@ -405,12 +405,8 @@ func (ub *UpdateBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{
 		ub.injection.WriteTo(buf, updateMarkerAfterLimit)
 	}
 
-	if flavor == PostgreSQL || flavor == SQLite {
-		if len(ub.returning) > 0 {
-			buf.WriteLeadingString("RETURNING ")
-			buf.WriteStrings(ub.returning, ", ")
-		}
-
+	if returning == ReturningClause {
+		writeReturning(buf, returning, ub.returning, "")
 		ub.injection.WriteTo(buf, updateMarkerAfterReturning)
 	}
 

@@ -317,8 +317,10 @@ func (s *Struct) selectFromWithTags(table string, with, without []string) (sb *S
 	cols := make([]string, 0, len(tagged.ForRead))
 	tableAlias := parseTableAlias(table)
 
+	trait := s.Flavor.Trait()
+
 	for _, sf := range tagged.ForRead {
-		if s.Flavor != CQL && !strings.ContainsRune(sf.Alias, '.') {
+		if (trait == nil || trait.QualifyColumns()) && !strings.ContainsRune(sf.Alias, '.') {
 			buf.WriteString(tableAlias)
 			buf.WriteRune('.')
 		}

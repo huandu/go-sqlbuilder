@@ -6,7 +6,6 @@ package sqlbuilder
 import (
 	"errors"
 	"fmt"
-	"strings"
 )
 
 // Supported flavors.
@@ -46,31 +45,29 @@ var (
 )
 
 // Flavor is the flag to control the format of compiled sql.
+//
+// Every predefined flavor has an immutable FlavorTrait that describes its
+// behavior. Use DefineFlavor to register additional flavors without changing
+// the predefined Flavor constants.
 type Flavor int
+
+// Trait returns the immutable behavior descriptor of f. It is a static table
+// lookup: it allocates nothing and is safe for concurrent use, provided no
+// goroutine calls DefineFlavor at the same time.
+//
+// Trait returns nil if f does not identify a defined flavor.
+func (f Flavor) Trait() FlavorTrait {
+	if f <= invalidFlavor || int(f) >= len(flavorTraits) {
+		return nil
+	}
+
+	return flavorTraits[f]
+}
 
 // String returns the name of f.
 func (f Flavor) String() string {
-	switch f {
-	case MySQL:
-		return "MySQL"
-	case PostgreSQL:
-		return "PostgreSQL"
-	case SQLite:
-		return "SQLite"
-	case SQLServer:
-		return "SQLServer"
-	case CQL:
-		return "CQL"
-	case ClickHouse:
-		return "ClickHouse"
-	case Presto:
-		return "Presto"
-	case Oracle:
-		return "Oracle"
-	case Informix:
-		return "Informix"
-	case Doris:
-		return "Doris"
+	if trait := f.Trait(); trait != nil {
+		return trait.Name()
 	}
 
 	return "<invalid>"
@@ -81,18 +78,19 @@ func (f Flavor) String() string {
 //
 // Interpolation follows each dialect's default string and identifier syntax on a best-effort basis.
 // It does not model non-default server settings or every edge-case syntax; for instance, PostgreSQL
-// strings are scanned assuming standard_conforming_strings is on. To handle a custom setup, create
-// an Interpolator from a custom InterpolateConfig and pass the desired Flavor to its Interpolate
-// method for value encoding.
+// strings are scanned assuming standard_conforming_strings is on. To handle a custom setup, either
+// define a Flavor with DefineFlavor and set FlavorConfig.Interpolate, or create an Interpolator from
+// a custom InterpolateConfig and pass the desired Flavor to its Interpolate method for value encoding.
 //
 // If there are some args missing in sql, e.g. the number of placeholders are larger than len(args),
 // returns ErrMissingArgs error.
 func (f Flavor) Interpolate(sql string, args []interface{}) (string, error) {
-	if f <= invalidFlavor || f >= maxFlavor {
+	trait := f.Trait()
+	if trait == nil {
 		return "", ErrInterpolateNotImplemented
 	}
 
-	in := flavorInterpolators[f]
+	in := trait.interpolator()
 	if in == nil {
 		return "", ErrInterpolateNotImplemented
 	}
@@ -159,46 +157,29 @@ func (f Flavor) NewCTEQueryBuilder() *CTEQueryBuilder {
 // Quote adds quote for name to make sure the name can be used safely
 // as table name or field name.
 //
-//   - For MySQL, use back quote (`) to quote name;
-//   - For PostgreSQL, SQL Server and SQLite, use double quote (") to quote name.
+// The quoting rules come from the flavor's trait. Custom flavors can choose
+// their identifier delimiters and escaping behavior through DefineFlavor.
 func (f Flavor) Quote(name string) string {
-	switch f {
-	case MySQL, ClickHouse, Doris:
-		return fmt.Sprintf("`%s`", strings.ReplaceAll(name, "`", "``"))
-	case PostgreSQL, SQLServer, SQLite, Presto, Oracle, Informix:
-		return fmt.Sprintf(`"%s"`, strings.ReplaceAll(name, `"`, `""`))
-	case CQL:
-		return fmt.Sprintf("'%s'", strings.ReplaceAll(name, "'", "''"))
+	trait := f.Trait()
+	if trait == nil {
+		return name
 	}
 
-	return name
+	return trait.Quote(name)
 }
 
 // PrepareInsertIgnore prepares the insert builder to build insert ignore SQL statement based on the sql flavor
 func (f Flavor) PrepareInsertIgnore(table string, ib *InsertBuilder) {
-	switch ib.args.Flavor {
-	case MySQL, Oracle:
-		ib.verb = "INSERT IGNORE"
-
-	case PostgreSQL:
-		// see https://www.postgresql.org/docs/current/sql-insert.html
-		ib.verb = "INSERT"
-		// add sql statement at the end after values, i.e. INSERT INTO ... ON CONFLICT DO NOTHING
-		ib.marker = insertMarkerAfterValues
-		ib.SQL("ON CONFLICT DO NOTHING")
-
-	case SQLite:
-		// see https://www.sqlite.org/lang_insert.html
-		ib.verb = "INSERT OR IGNORE"
-
-	case ClickHouse, CQL, SQLServer, Presto, Informix, Doris:
-		// All other databases do not support insert ignore
-		ib.verb = "INSERT"
-
-	default:
+	// The builder's flavor decides the syntax, matching the historical behavior
+	// of this method. In normal use it is the same value as the receiver.
+	flavor := ib.args.Flavor
+	trait := flavor.Trait()
+	if trait == nil {
 		// panic if the db flavor is not supported
-		panic(fmt.Errorf("unsupported db flavor: %s", ib.args.Flavor.String()))
+		panic(fmt.Errorf("unsupported db flavor: %s", flavor.String()))
 	}
+
+	trait.writeInsertIgnore(ib)
 
 	// Set the table and reset the marker right after insert into
 	ib.table = Escape(table)

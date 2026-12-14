@@ -359,19 +359,12 @@ func (ctx *argsCompileContext) WriteValue(arg interface{}) {
 		a.Builder(ctx)
 
 	default:
-		switch ctx.Flavor {
-		case MySQL, SQLite, CQL, ClickHouse, Presto, Informix, Doris:
-			ctx.WriteRune('?')
-		case PostgreSQL:
-			fmt.Fprintf(ctx, "$%d", len(ctx.Values)+1)
-		case SQLServer:
-			fmt.Fprintf(ctx, "@p%d", len(ctx.Values)+1)
-		case Oracle:
-			fmt.Fprintf(ctx, ":%d", len(ctx.Values)+1)
-		default:
+		trait := ctx.Flavor.Trait()
+		if trait == nil {
 			panic(fmt.Errorf("Args.CompileWithFlavor: invalid flavor %v (%v)", ctx.Flavor, int(ctx.Flavor)))
 		}
 
+		trait.writePlaceholder(ctx, len(ctx.Values)+1)
 		ctx.Values = append(ctx.Values, arg)
 	}
 }
