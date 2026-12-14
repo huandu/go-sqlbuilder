@@ -160,15 +160,14 @@ func (f Flavor) NewCTEQueryBuilder() *CTEQueryBuilder {
 // as table name or field name.
 //
 //   - For MySQL, use back quote (`) to quote name;
-//   - For PostgreSQL, SQL Server and SQLite, use double quote (") to quote name.
+//   - For PostgreSQL, SQL Server, SQLite and CQL, use double quote (") to
+//     quote name.
 func (f Flavor) Quote(name string) string {
 	switch f {
 	case MySQL, ClickHouse, Doris:
 		return fmt.Sprintf("`%s`", strings.ReplaceAll(name, "`", "``"))
-	case PostgreSQL, SQLServer, SQLite, Presto, Oracle, Informix:
+	case PostgreSQL, SQLServer, SQLite, Presto, Oracle, Informix, CQL:
 		return fmt.Sprintf(`"%s"`, strings.ReplaceAll(name, `"`, `""`))
-	case CQL:
-		return fmt.Sprintf("'%s'", strings.ReplaceAll(name, "'", "''"))
 	}
 
 	return name
