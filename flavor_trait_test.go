@@ -191,3 +191,83 @@ func TestDefineFlavorNilConfig(t *testing.T) {
 	sql, _ := sb.Build()
 	a.Equal(sql, "SELECT id FROM t OFFSET 0 ROWS FETCH NEXT ? ROWS ONLY")
 }
+
+func TestFlavorDerive(t *testing.T) {
+	a := assert.New(t)
+	bracket := SQLServer.Derive(func(c *FlavorConfig) {
+		c.Name = "SQLServerBracket"
+		c.QuoteOpen, c.QuoteClose = "[", "]"
+	})
+
+	a.Equal(bracket.String(), "SQLServerBracket")
+	a.Equal(bracket.Quote("a]b"), "[a]]b]")
+
+	// Everything not touched by the option keeps SQLServer behavior.
+	sb := bracket.NewSelectBuilder()
+	sb.Select("id").From("t").Limit(10)
+	sql, args := sb.Build()
+	a.Equal(sql, "SELECT id FROM t ORDER BY 1 OFFSET 0 ROWS FETCH NEXT @p1 ROWS ONLY")
+	a.Equal(args, []interface{}{10})
+
+	ib := bracket.NewInsertBuilder()
+	ib.InsertInto("t").Cols("a").Values(1).Returning("a")
+	sql, _ = ib.Build()
+	a.Equal(sql, "INSERT INTO t (a) OUTPUT INSERTED.a VALUES (@p1)")
+
+	query, err := bracket.Interpolate("SELECT @p1, @p2", []interface{}{"a'b", []byte{0xab}})
+	a.NilError(err)
+	a.Equal(query, "SELECT N'a''b', 0xAB")
+}
+
+func TestFlavorDeriveResetsToStandard(t *testing.T) {
+	a := assert.New(t)
+
+	// MySQL deviates from standard SQL in several ways. Reset the string,
+	// binary, distinct-from and insert-ignore behaviors explicitly.
+	derived := MySQL.Derive(func(c *FlavorConfig) {
+		c.Name = "MySQLStandardLiterals"
+		c.String = StandardString
+		c.Bytes = XHexBytes
+		c.DistinctFrom = NativeDistinctFrom
+		c.InsertIgnoreVerb = "INSERT"
+		c.CTETablesAfterUpdate = false
+	})
+
+	// Quoting was not touched and stays MySQL-specific.
+	a.Equal(derived.Quote("a`b"), "`a``b`")
+
+	query, err := derived.Interpolate("SELECT ?, ?", []interface{}{"a'b", []byte{0xab}})
+	a.NilError(err)
+	a.Equal(query, "SELECT 'a''b', X'AB'")
+	a.Equal(derived.Trait().DistinctFromStyle(), NativeDistinctFrom)
+}
+
+func TestFlavorDeriveChained(t *testing.T) {
+	a := assert.New(t)
+	first := PostgreSQL.Derive(func(c *FlavorConfig) {
+		c.Name = "PG1"
+		c.Pagination = LimitOffsetPagination
+	})
+	second := first.Derive(func(c *FlavorConfig) {
+		c.Name = "PG2"
+		c.SupportsILike = false
+	})
+
+	a.Equal(second.String(), "PG2")
+	a.Assert(!second.Trait().SupportsILike())
+
+	// Pagination set by the first derivation survives the second one.
+	sb := second.NewSelectBuilder()
+	sb.Select("id").From("t").Limit(1).Offset(2)
+	sql, _ := sb.Build()
+	a.Equal(sql, "SELECT id FROM t LIMIT $1 OFFSET $2")
+}
+
+func TestFlavorDeriveDefaults(t *testing.T) {
+	a := assert.New(t)
+
+	// No options keeps the base name and behavior.
+	derived := MySQL.Derive()
+	a.Equal(derived.String(), "MySQL")
+	a.Equal(derived.Quote("a`b"), "`a``b`")
+}

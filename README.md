@@ -278,6 +278,19 @@ name := bracket.Quote("a]b") // [a]]b]
 
 `DefineFlavor` appends the new trait and returns its `Flavor`. It is **not** thread-safe: define custom flavors during initialization, before other goroutines use them. The config is copied, so the caller may reuse or modify it afterwards.
 
+To adjust an existing flavor without repeating its whole config, use `Flavor.Derive`. The callback only changes the fields it assigns; every other field keeps the base flavor's effective behavior:
+
+```go
+bracketSQLServer := sqlbuilder.SQLServer.Derive(func(c *sqlbuilder.FlavorConfig) {
+    c.Name = "SQLServerBracket"
+    c.QuoteOpen, c.QuoteClose = "[", "]"
+})
+
+name := bracketSQLServer.Quote("a]b") // [a]]b]
+```
+
+Assigning a zero value inside the callback explicitly resets that field to standard SQL behavior, while leaving it untouched keeps the base value. `Derive` is **not** thread-safe either.
+
 ### Using `Struct` as a light weight ORM
 
 `Struct` encapsulates type information and struct fields, serving as a builder factory. Utilizing `Struct` methods, one can generate `SELECT`/`INSERT`/`UPDATE`/`DELETE` builders that are pre-configured for use with the struct, thereby conserving time and mitigating the risk of typographical errors in column name entries.

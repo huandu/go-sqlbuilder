@@ -846,3 +846,37 @@ func DefineFlavor(config *FlavorConfig) Flavor {
 	flavorTraits = append(flavorTraits, newFlavorTrait(config))
 	return Flavor(len(flavorTraits) - 1)
 }
+
+// FlavorOption modifies a copy of a flavor config. It is used by Flavor.Derive.
+//
+// Only the fields an option assigns are changed; every other field keeps the
+// base flavor's effective value. Assigning a zero value explicitly resets that
+// field to standard SQL behavior. This makes it possible to distinguish "keep
+// the base value" from "reset to zero" without a second, pointer-based config.
+type FlavorOption func(*FlavorConfig)
+
+// Derive creates a new flavor by copying f's effective config and applying
+// options. It is meant for small vendor adjustments that keep most of an
+// existing flavor, such as changing only the identifier quoting of SQLServer:
+//
+//	bracket := SQLServer.Derive(func(c *FlavorConfig) {
+//		c.Name = "SQLServerBracket"
+//		c.QuoteOpen, c.QuoteClose = "[", "]"
+//	})
+//
+// The new flavor keeps f's name unless an option changes Name.
+//
+// Derive is NOT thread-safe for the same reason as DefineFlavor: it appends to
+// the global trait table. Define derived flavors during initialization.
+func (f Flavor) Derive(options ...FlavorOption) Flavor {
+	config := f.Trait().config
+
+	for _, option := range options {
+		if option != nil {
+			option(&config)
+		}
+	}
+
+	flavorTraits = append(flavorTraits, newFlavorTrait(&config))
+	return Flavor(len(flavorTraits) - 1)
+}
