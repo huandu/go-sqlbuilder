@@ -30,7 +30,7 @@ func CTEQuery(name string, cols ...string) *CTEQueryBuilder {
 
 func newCTEQueryBuilder() *CTEQueryBuilder {
 	return &CTEQueryBuilder{
-		args:      &Args{},
+		args:      &Args{Flavor: DefaultFlavor},
 		injection: newInjection(),
 	}
 }

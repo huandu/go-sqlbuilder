@@ -26,7 +26,7 @@ func NewDeleteBuilder() *DeleteBuilder {
 }
 
 func newDeleteBuilder() *DeleteBuilder {
-	args := &Args{}
+	args := &Args{Flavor: DefaultFlavor}
 	proxy := &whereClauseProxy{}
 	return &DeleteBuilder{
 		whereClauseProxy: proxy,
@@ -262,7 +262,9 @@ func (db *DeleteBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{
 
 	tableNames := db.TableNames()
 	usingTables := db.usingTables
-	if flavor == PostgreSQL {
+	trait := flavor.Trait()
+
+	if trait.DeleteUsingClause() {
 		tableNames = db.tables
 		if db.cteBuilder != nil {
 			cteNames := db.cteBuilder.tableNamesForFrom()
@@ -279,12 +281,10 @@ func (db *DeleteBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{
 
 	db.injection.WriteTo(buf, deleteMarkerAfterDeleteFrom)
 
-	if flavor == SQLServer {
-		if len(db.returning) > 0 {
-			buf.WriteLeadingString("OUTPUT ")
-			buf.WriteStringsPrefixed("DELETED.", db.returning, ", ")
-		}
+	returning := trait.ReturningStyle()
 
+	if returning == OutputClause {
+		writeReturning(buf, returning, db.returning, "DELETED.")
 		db.injection.WriteTo(buf, deleteMarkerAfterReturning)
 	}
 
@@ -324,12 +324,8 @@ func (db *DeleteBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{
 		db.injection.WriteTo(buf, deleteMarkerAfterLimit)
 	}
 
-	if flavor == PostgreSQL || flavor == SQLite {
-		if len(db.returning) > 0 {
-			buf.WriteLeadingString("RETURNING ")
-			buf.WriteStrings(db.returning, ", ")
-		}
-
+	if returning == ReturningClause {
+		writeReturning(buf, returning, db.returning, "")
 		db.injection.WriteTo(buf, deleteMarkerAfterReturning)
 	}
 
