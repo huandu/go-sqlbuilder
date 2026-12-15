@@ -358,3 +358,136 @@ func TestInsertBuilderBuildWithDifferentFlavor(t *testing.T) {
 		})
 	}
 }
+
+func TestInsertBuilderSQLAfterSelect(t *testing.T) {
+	t.Run("PostgreSQL", func(t *testing.T) {
+		a := assert.New(t)
+		ib := PostgreSQL.NewInsertBuilder().InsertInto("dst").Cols("id")
+		ib.SQL("/* before select */")
+		sb := ib.Select("id").From("src")
+		sb.Where(sb.GT("id", 7))
+		ib.SQL("ON CONFLICT (id) DO NOTHING")
+		ib.Returning("id").SQL("/* after returning */")
+
+		sql, args := ib.Build()
+		a.Equal("INSERT INTO dst (id) /* before select */ SELECT id FROM src WHERE id > $1 ON CONFLICT (id) DO NOTHING RETURNING id /* after returning */", sql)
+		a.Equal([]interface{}{7}, args)
+	})
+
+	t.Run("MySQL without columns", func(t *testing.T) {
+		a := assert.New(t)
+		ib := MySQL.NewInsertBuilder().InsertInto("dst")
+		ib.SQL("/* before select */")
+		sb := ib.Select("id").From("src")
+		sb.Where(sb.GT("id", 7))
+		ib.SQL(ib.Var(Build("ON DUPLICATE KEY UPDATE id = $?", 9)))
+
+		sql, args := ib.Build()
+		a.Equal("INSERT INTO dst /* before select */ SELECT id FROM src WHERE id > ? ON DUPLICATE KEY UPDATE id = ?", sql)
+		a.Equal([]interface{}{7, 9}, args)
+	})
+
+	t.Run("raw returning", func(t *testing.T) {
+		a := assert.New(t)
+		ib := PostgreSQL.NewInsertBuilder().InsertInto("dst").Cols("id")
+		ib.Select("id").From("src")
+		ib.SQL("RETURNING id")
+
+		sql, args := ib.Build()
+		a.Equal("INSERT INTO dst (id) SELECT id FROM src RETURNING id", sql)
+		a.Equal(0, len(args))
+	})
+
+	t.Run("SQLServer output", func(t *testing.T) {
+		a := assert.New(t)
+		ib := SQLServer.NewInsertBuilder().InsertInto("dst").Cols("id")
+		ib.Returning("id").SQL("/* after output */")
+		sb := ib.Select("id").From("src")
+		sb.Where(sb.GT("id", 7))
+		ib.SQL("/* after select */")
+
+		sql, args := ib.Build()
+		a.Equal("INSERT INTO dst (id) OUTPUT INSERTED.id /* after output */ SELECT id FROM src WHERE id > @p1 /* after select */", sql)
+		a.Equal([]interface{}{7}, args)
+	})
+
+	t.Run("values", func(t *testing.T) {
+		a := assert.New(t)
+		ib := PostgreSQL.NewInsertBuilder().InsertInto("dst").Cols("id")
+		ib.SQL("/* before values */")
+		ib.Values(7).SQL("ON CONFLICT (id) DO NOTHING")
+		ib.Returning("id").SQL("/* after returning */")
+
+		sql, args := ib.Build()
+		a.Equal("INSERT INTO dst (id) /* before values */ VALUES ($1) ON CONFLICT (id) DO NOTHING RETURNING id /* after returning */", sql)
+		a.Equal([]interface{}{7}, args)
+	})
+
+	// SELECT takes precedence over VALUES except for multi-row INSERT ALL.
+	t.Run("select with existing values", func(t *testing.T) {
+		a := assert.New(t)
+		ib := PostgreSQL.NewInsertBuilder().InsertInto("dst").Cols("id")
+		ib.Values(99).SQL("ON CONFLICT (id) DO NOTHING")
+		ib.Select("id").From("src")
+		ib.SQL("RETURNING id")
+
+		sql, args := ib.Build()
+		a.Equal("INSERT INTO dst (id) SELECT id FROM src ON CONFLICT (id) DO NOTHING RETURNING id", sql)
+		a.Equal(0, len(args))
+	})
+
+	t.Run("insert ignore with raw returning", func(t *testing.T) {
+		a := assert.New(t)
+		ib := PostgreSQL.NewInsertBuilder().InsertIgnoreInto("dst").Cols("id")
+		sb := ib.Select("id").From("src")
+		sb.Where(sb.GT("id", 7))
+		ib.SQL("RETURNING id")
+
+		sql, args := ib.Build()
+		a.Equal("INSERT INTO dst (id) SELECT id FROM src WHERE id > $1 ON CONFLICT DO NOTHING RETURNING id", sql)
+		a.Equal([]interface{}{7}, args)
+	})
+
+	t.Run("Oracle multi-row", func(t *testing.T) {
+		a := assert.New(t)
+		ib := Oracle.NewInsertBuilder().InsertInto("dst").Cols("id").Values(1).Values(2)
+		ib.Select("id").From("src")
+		ib.SQL("/* suffix */")
+
+		sql, args := ib.Build()
+		a.Equal("INSERT ALL INTO dst (id) VALUES (:1) INTO dst (id) VALUES (:2) SELECT 1 from DUAL /* suffix */", sql)
+		a.Equal([]interface{}{1, 2}, args)
+	})
+
+	t.Run("Oracle multi-row flavor override", func(t *testing.T) {
+		a := assert.New(t)
+		ib := MySQL.NewInsertBuilder().InsertInto("dst").Cols("id").Values(1).Values(2)
+		sb := ib.Select("id").From("src")
+		sb.Where(sb.GT("id", 7))
+		ib.SQL(ib.Var(Build("WHERE 1 = $?", 3)))
+
+		sql, args := ib.BuildWithFlavor(Oracle)
+		a.Equal("INSERT ALL INTO dst (id) VALUES (:1) INTO dst (id) VALUES (:2) SELECT 1 from DUAL WHERE 1 = :3", sql)
+		a.Equal([]interface{}{1, 2, 3}, args)
+	})
+}
+
+func TestInsertBuilderSQLAfterSelectClone(t *testing.T) {
+	a := assert.New(t)
+	ib := PostgreSQL.NewInsertBuilder().InsertInto("dst").Cols("id")
+	sb := ib.Select("id").From("src")
+	sb.Where(sb.GT("id", 7))
+	ib.SQL("/* after select */")
+
+	cloned := ib.Clone()
+	ib.SQL("ON CONFLICT (id) DO NOTHING")
+	cloned.SQL("RETURNING id")
+
+	sql, args := ib.Build()
+	a.Equal("INSERT INTO dst (id) SELECT id FROM src WHERE id > $1 /* after select */ ON CONFLICT (id) DO NOTHING", sql)
+	a.Equal([]interface{}{7}, args)
+
+	sql, args = cloned.Build()
+	a.Equal("INSERT INTO dst (id) SELECT id FROM src WHERE id > $1 /* after select */ RETURNING id", sql)
+	a.Equal([]interface{}{7}, args)
+}
