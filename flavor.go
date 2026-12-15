@@ -42,6 +42,11 @@ var (
 
 	// ErrInterpolateUnsupportedArgs means that some types of the args are not supported.
 	ErrInterpolateUnsupportedArgs = errors.New("go-sqlbuilder: unsupported args when interpolating")
+
+	// ErrUnsafeIdentifier means Flavor.QuoteChecked refused an identifier
+	// because the flavor cannot quote it safely without character-set
+	// information.
+	ErrUnsafeIdentifier = errors.New("go-sqlbuilder: unsafe identifier for this flavor")
 )
 
 // Flavor is the flag to control the format of compiled sql.
@@ -159,13 +164,28 @@ func (f Flavor) NewCTEQueryBuilder() *CTEQueryBuilder {
 	return b
 }
 
-// Quote adds quote for name to make sure the name can be used safely
-// as table name or field name.
+// Quote quotes name for use as a table or field name.
 //
 // The quoting rules come from the flavor's trait. Custom flavors can choose
 // their identifier delimiters and escaping behavior through DefineFlavor.
+//
+// When FlavorConfig.QuoteRejectUnsafeMultibyte is enabled, Quote rejects an
+// identifier that combines non-ASCII bytes with a backslash or quote
+// delimiter. In that case Quote returns an empty string. Use QuoteChecked to
+// receive ErrUnsafeIdentifier. The option is disabled by default.
 func (f Flavor) Quote(name string) string {
 	return f.Trait().Quote(name)
+}
+
+// QuoteChecked quotes name for use as a table or field name and reports
+// whether the flavor's safety policy rejected it.
+//
+// It returns ErrUnsafeIdentifier when FlavorConfig.QuoteRejectUnsafeMultibyte
+// is enabled and name contains both a non-ASCII byte and a potentially unsafe
+// quoting byte (a backslash or identifier delimiter). If the policy is
+// disabled, it preserves the legacy byte-wise Quote behavior.
+func (f Flavor) QuoteChecked(name string) (string, error) {
+	return f.Trait().QuoteChecked(name)
 }
 
 // PrepareInsertIgnore prepares the insert builder to build insert ignore SQL statement based on the sql flavor

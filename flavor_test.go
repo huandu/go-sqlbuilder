@@ -4,6 +4,7 @@
 package sqlbuilder
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 
@@ -90,6 +91,80 @@ func TestFlavorQuoteClickHouseEscapesBackslashes(t *testing.T) {
 	}
 	if got := Doris.Quote(`C:\temp`); got != "`C:\\temp`" {
 		t.Fatalf("Doris.Quote() = %q, want %q", got, "`C:\\temp`")
+	}
+}
+
+func TestMySQLQuoteUnsafeMultibyteOptIn(t *testing.T) {
+	payloads := []string{
+		"\xe4\x80\x8c` , 'PWNED' AS pwn -- ",
+		"表\\name",
+	}
+
+	for _, base := range []Flavor{MySQL, Doris} {
+		t.Run(base.String(), func(t *testing.T) {
+			// The default remains byte-compatible with previous releases.
+			if got := base.Quote("表"); got != "`表`" {
+				t.Fatalf("default Quote(%q) = %q, want %q", "表", got, "`表`")
+			}
+			if got := base.Quote(payloads[0]); got == "" {
+				t.Fatalf("default Quote(%q) unexpectedly rejected the name", payloads[0])
+			}
+
+			flavor := base.Derive(func(c *FlavorConfig) {
+				c.QuoteRejectUnsafeMultibyte = true
+			})
+
+			for _, payload := range payloads {
+				if got := flavor.Quote(payload); got != "" {
+					t.Fatalf("Quote(%q) = %q, want empty string", payload, got)
+				}
+
+				got, err := flavor.QuoteChecked(payload)
+				if got != "" {
+					t.Fatalf("QuoteChecked(%q) = %q, want empty string", payload, got)
+				}
+				if !errors.Is(err, ErrUnsafeIdentifier) {
+					t.Fatalf("QuoteChecked(%q) error = %v, want ErrUnsafeIdentifier", payload, err)
+				}
+			}
+
+			// Ordinary CJK identifiers without delimiter/escape bytes remain
+			// unchanged even when the strict option is enabled.
+			for _, safeName := range []string{"表", "用户表", "表 名", "表'名"} {
+				want := "`" + safeName + "`"
+				if got := flavor.Quote(safeName); got != want {
+					t.Fatalf("Quote(%q) = %q, want %q", safeName, got, want)
+				}
+				if got, err := flavor.QuoteChecked(safeName); err != nil || got != want {
+					t.Fatalf("QuoteChecked(%q) = %q, %v; want %q, nil", safeName, got, err, want)
+				}
+			}
+
+			// ASCII bytes cannot participate in multibyte character grouping.
+			const ascii = "a`b\\c"
+			const wantASCII = "`a``b\\c`"
+			if got := flavor.Quote(ascii); got != wantASCII {
+				t.Fatalf("Quote(%q) = %q, want %q", ascii, got, wantASCII)
+			}
+			if got, err := flavor.QuoteChecked(ascii); err != nil || got != wantASCII {
+				t.Fatalf("QuoteChecked(%q) = %q, %v; want %q, nil", ascii, got, err, wantASCII)
+			}
+		})
+	}
+}
+
+func TestMySQLQuoteRejectUnsafeMultibyteDoesNotAffectASCII(t *testing.T) {
+	strict := MySQL.Derive(func(c *FlavorConfig) {
+		c.QuoteRejectUnsafeMultibyte = true
+	})
+
+	const input = "a`b\\c"
+	const want = "`a``b\\c`"
+	if got := strict.Quote(input); got != want {
+		t.Fatalf("Quote(%q) = %q, want %q", input, got, want)
+	}
+	if got, err := strict.QuoteChecked(input); err != nil || got != want {
+		t.Fatalf("QuoteChecked(%q) = %q, %v; want %q, nil", input, got, err, want)
 	}
 }
 

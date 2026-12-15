@@ -91,6 +91,11 @@ const (
 	SQLiteString
 	// ClickHouseString is BackslashString with ClickHouse's Ctrl-Z rendering.
 	ClickHouseString
+	// SafeBackslashString is BackslashString hardened against MySQL legacy
+	// multibyte character sets. It doubles single quotes and restarts a string
+	// literal before backslash escapes so an inserted backslash cannot become
+	// the trailing byte of a multibyte character.
+	SafeBackslashString
 )
 
 // ReturningStyle selects how a statement returns affected rows.
@@ -132,6 +137,15 @@ type FlavorConfig struct {
 	QuoteOpen            string
 	QuoteClose           string
 	QuoteEscapeBackslash bool
+	// QuoteRejectUnsafeMultibyte makes Quote fail closed when a name contains
+	// both non-ASCII bytes and a byte that is significant to byte-wise
+	// identifier quoting: a backslash or the configured quote delimiters.
+	// MySQL's legacy multibyte character sets can consume those ASCII bytes as
+	// trailing bytes and bypass delimiter doubling. Plain non-ASCII identifiers
+	// without those bytes remain unchanged. This option is disabled by default
+	// for compatibility; enable it when the connection may use an affected
+	// legacy character set.
+	QuoteRejectUnsafeMultibyte bool
 
 	// InsertIgnoreVerb replaces "INSERT" for the insert-ignore statement.
 	// The default is the standard "INSERT".
@@ -219,9 +233,24 @@ func (t FlavorTrait) Name() string {
 
 // Quote quotes name using the flavor's identifier delimiters.
 func (t FlavorTrait) Quote(name string) string {
+	quoted, err := t.QuoteChecked(name)
+	if err != nil {
+		return ""
+	}
+
+	return quoted
+}
+
+// QuoteChecked quotes name using the flavor's identifier delimiters and
+// reports whether the flavor's identifier safety policy rejected it.
+func (t FlavorTrait) QuoteChecked(name string) (string, error) {
+	if t.config.QuoteRejectUnsafeMultibyte && hasUnsafeMultibyteQuote(name, t.config.QuoteOpen, t.config.QuoteClose) {
+		return "", ErrUnsafeIdentifier
+	}
+
 	close := t.config.QuoteClose
 	if t.config.QuoteOpen == "" || close == "" {
-		return name
+		return name, nil
 	}
 
 	if t.config.QuoteEscapeBackslash {
@@ -232,7 +261,30 @@ func (t FlavorTrait) Quote(name string) string {
 		name = strings.ReplaceAll(name, close, close+close)
 	}
 
-	return t.config.QuoteOpen + name + close
+	return t.config.QuoteOpen + name + close, nil
+}
+
+func containsNonASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return true
+		}
+	}
+
+	return false
+}
+
+func hasUnsafeMultibyteQuote(name, open, close string) bool {
+	if !containsNonASCII(name) {
+		return false
+	}
+
+	if strings.ContainsRune(name, '\\') {
+		return true
+	}
+
+	return (open != "" && strings.Contains(name, open)) ||
+		(close != "" && strings.Contains(name, close))
 }
 
 func (t FlavorTrait) writePlaceholder(ctx *argsCompileContext, index int) {
@@ -517,6 +569,8 @@ func (t FlavorTrait) WriteString(buf []byte, s string) []byte {
 		}
 
 		return append(buf, '\'')
+	case SafeBackslashString:
+		return quoteSafeBackslashString(buf, s)
 	}
 
 	if t.config.String == PostgresString {
@@ -575,6 +629,70 @@ func (t FlavorTrait) WriteString(buf []byte, s string) []byte {
 			}
 		default:
 			buf = append(buf, s[:sz]...)
+		}
+
+		s = s[sz:]
+	}
+
+	return append(buf, '\'')
+}
+
+func quoteSafeBackslashString(buf []byte, s string) []byte {
+	hasNonASCII := containsNonASCII(s)
+	buf = append(buf, '\'')
+	uncertainBoundary := false
+
+	for len(s) > 0 {
+		r, sz := utf8.DecodeRuneInString(s)
+		var esc string
+
+		switch r {
+		case '\x00':
+			esc = `\0`
+		case '\b':
+			esc = `\b`
+		case '\n':
+			esc = `\n`
+		case '\r':
+			esc = `\r`
+		case '\t':
+			esc = `\t`
+		case '\x1a':
+			esc = `\Z`
+		case '\'':
+			esc = `\'`
+		case '"':
+			esc = `\"`
+		case '\\':
+			esc = `\\`
+		}
+
+		if esc == "" {
+			buf = append(buf, s[:sz]...)
+			if s[0] >= utf8.RuneSelf {
+				uncertainBoundary = true
+			}
+		} else {
+			switch {
+			case r == '\'' && hasNonASCII:
+				// A single quote cannot be the trailing byte of any affected
+				// MySQL multibyte character. Doubling it is effective both
+				// with and without backslash escapes enabled.
+				buf = append(buf, "''"...)
+			case r == '"' && hasNonASCII:
+				// Double quotes do not need escaping inside a MySQL
+				// single-quoted string.
+				buf = append(buf, '"')
+			default:
+				if uncertainBoundary {
+					// Close and reopen the literal. The opening quote gives
+					// the following backslash a known character boundary.
+					buf = append(buf, '\'', ' ', '\'')
+				}
+				buf = append(buf, esc...)
+			}
+
+			uncertainBoundary = false
 		}
 
 		s = s[sz:]
