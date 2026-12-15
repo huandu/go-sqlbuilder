@@ -392,6 +392,92 @@ func TestFlavorInterpolate(t *testing.T) {
 	}
 }
 
+func TestMySQLInterpolateSafeBackslashStringOptIn(t *testing.T) {
+	hardenedMySQL := MySQL.Derive(func(c *FlavorConfig) {
+		c.String = SafeBackslashString
+	})
+
+	cases := []struct {
+		name string
+		arg  interface{}
+		want string
+	}{
+		{
+			name: "ASCII output is unchanged",
+			arg:  "I'm fine",
+			want: `SELECT 'I\'m fine'`,
+		},
+		{
+			name: "UTF-8 apostrophe",
+			arg:  "䀿' OR 1=1 -- ",
+			want: `SELECT '䀿'' OR 1=1 -- '`,
+		},
+		{
+			name: "UTF-8 backslash before apostrophe",
+			// These bytes are valid UTF-8 and valid SJIS/CP932/GBK/GB18030.
+			// Before SafeBackslashString, the inserted backslash completed the
+			// multibyte character starting at 0x81 and the apostrophe escaped.
+			arg:  "䀁\\' OR 1=1 -- ",
+			want: `SELECT '䀁' '\\'' OR 1=1 -- '`,
+		},
+		{
+			name: "UTF-8 and Big5 backslash before apostrophe",
+			arg:  "䡡\\' OR 1=1 -- ",
+			want: `SELECT '䡡' '\\'' OR 1=1 -- '`,
+		},
+		{
+			name: "UTF-8 control byte",
+			arg:  "䀿\nx",
+			want: "SELECT '䀿' '\\nx'",
+		},
+		{
+			name: "byte slice",
+			arg:  []byte{0xe4, 0x80, 0x81, 0x5c, 0x27},
+			want: `SELECT _binary'䀁' '\\'''`,
+		},
+		{
+			name: "invalid UTF-8 bytes",
+			arg:  string([]byte{0xe4, 0x80, 0x5c, 0x27}),
+			want: "SELECT '\xe4\x80' '\\\\'''",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := hardenedMySQL.Interpolate("SELECT ?", []interface{}{tc.arg})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.want {
+				t.Fatalf("Interpolate() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+
+	// Default behavior remains byte-compatible with previous releases.
+	payload := "䀁\\' OR 1=1 -- "
+	got, err := MySQL.Interpolate("SELECT ?", []interface{}{payload})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const wantLegacy = `SELECT '䀁\\\' OR 1=1 -- '`
+	if got != wantLegacy {
+		t.Fatalf("default Interpolate() = %q, want %q", got, wantLegacy)
+	}
+
+	hardenedDoris := Doris.Derive(func(c *FlavorConfig) {
+		c.String = SafeBackslashString
+	})
+	got, err = hardenedDoris.Interpolate("SELECT ?", []interface{}{payload})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const wantSafe = `SELECT '䀁' '\\'' OR 1=1 -- '`
+	if got != wantSafe {
+		t.Fatalf("hardened Doris Interpolate() = %q, want %q", got, wantSafe)
+	}
+}
+
 func TestPostgreSQLInterpolateDollarQuoteTags(t *testing.T) {
 	for _, tag := range []string{"", "tag", "_", "tag_name", "tag1", "_tag_1", "标签1"} {
 		t.Run("tag="+tag, func(t *testing.T) {

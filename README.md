@@ -291,6 +291,22 @@ name := bracketSQLServer.Quote("a]b") // [a]]b]
 
 Assigning a zero value inside the callback explicitly resets that field to standard SQL behavior, while leaving it untouched keeps the base value. `Derive` is **not** thread-safe either.
 
+The default behavior is unchanged for backwards compatibility. Applications that may connect with one of MySQL's legacy multibyte character sets can opt into stricter handling with `Flavor.Derive`:
+
+```go
+hardenedMySQL := sqlbuilder.MySQL.Derive(func(c *sqlbuilder.FlavorConfig) {
+    c.Name = "HardenedMySQL"
+    c.QuoteRejectUnsafeMultibyte = true
+    c.String = sqlbuilder.SafeBackslashString
+})
+```
+
+`QuoteRejectUnsafeMultibyte` rejects an identifier only when it contains both non-ASCII bytes and a potentially unsafe quoting byte such as a backslash or delimiter. Ordinary CJK identifiers without those bytes remain unchanged. Rejected names make `Quote` return an empty string; use `QuoteChecked` to receive `ErrUnsafeIdentifier`.
+
+`SafeBackslashString` hardens interpolation for the same environments, where a multibyte character can consume a backslash that follows it. It preserves ordinary ASCII output and may close and reopen adjacent string literals around affected escapes.
+
+This is mitigation for applications that may use legacy MySQL client character sets, not a change to the default behavior. See [SECURITY.md](SECURITY.md) for the threat model, recommended baseline, and limitations.
+
 ### Using `Struct` as a light weight ORM
 
 `Struct` encapsulates type information and struct fields, serving as a builder factory. Utilizing `Struct` methods, one can generate `SELECT`/`INSERT`/`UPDATE`/`DELETE` builders that are pre-configured for use with the struct, thereby conserving time and mitigating the risk of typographical errors in column name entries.
@@ -645,6 +661,10 @@ Certain SQL-like drivers, such as those for Redis or Elasticsearch, do not imple
 The interpolation feature in this package is designed to provide a "basically sufficient" level of functionality, rather than a capability that rivals the comprehensive features of various SQL drivers and DBMS systems.
 
 _Security warning_: While efforts are made to escape special characters in interpolation methods, this approach remains less secure than using `Stmt` as implemented by SQL drivers.
+
+For applications that may connect with MySQL's legacy multibyte character sets, `SafeBackslashString` can be enabled on a derived flavor to avoid multibyte character-set boundary attacks. It preserves ordinary ASCII output, but may close and reopen adjacent string literals around escapes that follow non-ASCII bytes. It does not replace native parameter binding.
+
+See [SECURITY.md](SECURITY.md) for details.
 
 This feature draws inspiration from the interpolation capabilities found in the `github.com/go-sql-driver/mysql` package.
 
