@@ -453,12 +453,15 @@ func (sb *SelectBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{
 	if len(sb.groupByCols) > 0 {
 		buf.WriteLeadingString("GROUP BY ")
 		buf.WriteStrings(sb.groupByCols, ", ")
+	}
 
-		if havingExprs := filterEmptyStrings(sb.havingExprs); len(havingExprs) > 0 {
-			buf.WriteString(" HAVING ")
-			buf.WriteStrings(havingExprs, " AND ")
-		}
+	havingExprs := filterEmptyStrings(sb.havingExprs)
+	if len(havingExprs) > 0 {
+		buf.WriteLeadingString("HAVING ")
+		buf.WriteStrings(havingExprs, " AND ")
+	}
 
+	if len(sb.groupByCols) > 0 || len(havingExprs) > 0 {
 		sb.injection.WriteTo(buf, selectMarkerAfterGroupBy)
 	}
 

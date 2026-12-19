@@ -593,3 +593,13 @@ func TestSelectBuilderSQLAfterOffset(t *testing.T) {
 	a.Equal(sql, "SELECT id FROM items ORDER BY id")
 	a.Equal(len(args), 0)
 }
+
+func TestHavingWithoutGroupBy(t *testing.T) {
+	a := assert.New(t)
+	sb := Select("COUNT(*)").From("orders")
+	sb.Having("", sb.GreaterThan("COUNT(*)", 2)).SQL("/* after having */")
+	query, args := sb.BuildWithFlavor(PostgreSQL)
+	a.Equal(query, "SELECT COUNT(*) FROM orders HAVING COUNT(*) > $1 /* after having */")
+	a.Equal(args, []interface{}{2})
+	a.Equal(Select("COUNT(*)").From("orders").Having("").String(), "SELECT COUNT(*) FROM orders")
+}
