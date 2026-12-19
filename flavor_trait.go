@@ -806,8 +806,10 @@ var flavorConfigs = []*FlavorConfig{
 			BracketIdentDoubleClose: true,
 		},
 		TimeFormat: "'2006-01-02 15:04:05.999999 Z07:00'",
-		Bytes:      HexNumberBytes,
-		String:     UnicodeStandardString,
+		// T-SQL has no boolean literals. The type of a boolean column is BIT.
+		BoolAsNumber: true,
+		Bytes:        HexNumberBytes,
+		String:       UnicodeStandardString,
 	},
 	CQL: {
 		Name:                "CQL",
