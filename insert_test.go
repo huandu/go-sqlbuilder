@@ -183,6 +183,34 @@ func ExampleInsertBuilder_SQL() {
 	// [3 Shawn Du 1 1234567890 1]
 }
 
+func ExampleInsertBuilder_SQL_onConflict() {
+	ib := InsertInto("inventory").Cols("sku", "quantity").Values("A12", 3)
+	// Bind the update argument on the same builder as the inserted values.
+	ib.SQL("ON CONFLICT (sku) DO UPDATE SET quantity = inventory.quantity + " + ib.Var(2))
+	ib.Returning("quantity")
+
+	sql, args := ib.BuildWithFlavor(PostgreSQL)
+	fmt.Println(sql)
+	fmt.Println(args)
+
+	// Output:
+	// INSERT INTO inventory (sku, quantity) VALUES ($1, $2) ON CONFLICT (sku) DO UPDATE SET quantity = inventory.quantity + $3 RETURNING quantity
+	// [A12 3 2]
+}
+
+func ExampleInsertBuilder_SQL_onDuplicateKey() {
+	ib := InsertInto("inventory").Cols("sku", "quantity").Values("A12", 3)
+	ib.SQL("ON DUPLICATE KEY UPDATE quantity = quantity + " + ib.Var(2))
+
+	sql, args := ib.BuildWithFlavor(MySQL)
+	fmt.Println(sql)
+	fmt.Println(args)
+
+	// Output:
+	// INSERT INTO inventory (sku, quantity) VALUES (?, ?) ON DUPLICATE KEY UPDATE quantity = quantity + ?
+	// [A12 3 2]
+}
+
 func ExampleInsertBuilder_subSelect() {
 	ib := NewInsertBuilder()
 	ib.InsertInto("demo.user")

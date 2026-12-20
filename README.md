@@ -203,6 +203,30 @@ fmt.Println(ub)
 // UPDATE users SET level = level + ? WHERE id = ?
 ```
 
+### Bind values in an upsert
+
+Call `InsertBuilder.SQL` after `Values` to append the conflict clause.
+Use the same builder's `Var` for each extra value so the placeholders and
+arguments stay in order. For example, insert a quantity of 3 for a new SKU
+or add 2 to the existing quantity:
+
+```go
+ib := InsertInto("inventory").Cols("sku", "quantity").Values("A12", 3)
+ib.SQL("ON CONFLICT (sku) DO UPDATE SET quantity = inventory.quantity + " + ib.Var(2))
+ib.Returning("quantity")
+
+sql, args := ib.BuildWithFlavor(PostgreSQL)
+fmt.Println(sql)
+fmt.Println(args)
+
+// Output:
+// INSERT INTO inventory (sku, quantity) VALUES ($1, $2) ON CONFLICT (sku) DO UPDATE SET quantity = inventory.quantity + $3 RETURNING quantity
+// [A12 3 2]
+```
+
+For MySQL, use `ib.SQL("ON DUPLICATE KEY UPDATE quantity = quantity + " + ib.Var(2))`
+after `Values` and build with `MySQL` without calling `Returning`.
+
 ### Build `UPDATE ... FROM`
 
 `UpdateBuilder.From` emits a `FROM` clause for PostgreSQL, SQLite, and SQLServer flavors (it is ignored by other flavors). When a CTE includes tables created with `CTETable`, those table names are emitted before any explicit `From(...)` tables.
