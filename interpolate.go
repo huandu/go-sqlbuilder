@@ -245,6 +245,13 @@ func encodeValue(buf []byte, arg interface{}, trait FlavorTrait) ([]byte, error)
 	case time.Time:
 		buf = trait.WriteTime(buf, v)
 
+	case *time.Time:
+		if v == nil {
+			buf = append(buf, "NULL"...)
+		} else {
+			buf = trait.WriteTime(buf, *v)
+		}
+
 	default:
 		primative := reflect.ValueOf(arg)
 
