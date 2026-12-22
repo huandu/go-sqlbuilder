@@ -690,6 +690,36 @@ func TestTypedNilInterpolation(t *testing.T) {
 	}
 }
 
+func TestInterpolateTimePointer(t *testing.T) {
+	a := assert.New(t)
+	tm := time.Date(2019, 4, 24, 12, 23, 34, 123456789, time.UTC)
+	flavors := []Flavor{MySQL, PostgreSQL, SQLite, SQLServer, CQL, ClickHouse, Presto, Oracle, Informix, Doris}
+
+	for _, flavor := range flavors {
+		sql := "SELECT ?"
+
+		switch flavor {
+		case PostgreSQL:
+			sql = "SELECT $1"
+		case SQLServer:
+			sql = "SELECT @p1"
+		case Oracle:
+			sql = "SELECT :1"
+		}
+
+		want, err := flavor.Interpolate(sql, []interface{}{tm})
+		a.NilError(err)
+
+		got, err := flavor.Interpolate(sql, []interface{}{&tm})
+		a.NilError(err)
+		a.Equal(got, want)
+	}
+
+	query, err := MySQL.Interpolate("SELECT ?", []interface{}{&tm})
+	a.NilError(err)
+	a.Equal(query, "SELECT '2019-04-24 12:23:34.123457'")
+}
+
 func TestInterpolateMillisecondRound(t *testing.T) {
 	half := time.Date(2019, 4, 24, 12, 23, 34, 123500000, time.UTC)
 	carry := time.Date(2019, 4, 24, 12, 23, 34, 999500000, time.UTC)
