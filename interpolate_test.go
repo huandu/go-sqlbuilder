@@ -1,9 +1,11 @@
 package sqlbuilder
 
 import (
+	"database/sql"
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"math/big"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,6 +21,16 @@ var ErrErrorValuer = errors.New("error valuer")
 
 func (v errorValuer) Value() (driver.Value, error) {
 	return 0, ErrErrorValuer
+}
+
+type nilSafeValuer struct{}
+
+func (v *nilSafeValuer) Value() (driver.Value, error) {
+	if v == nil {
+		return "nil receiver", nil
+	}
+
+	return "value", nil
 }
 
 func TestFlavorInterpolate(t *testing.T) {
@@ -718,6 +730,102 @@ func TestInterpolateTimePointer(t *testing.T) {
 	query, err := MySQL.Interpolate("SELECT ?", []interface{}{&tm})
 	a.NilError(err)
 	a.Equal(query, "SELECT '2019-04-24 12:23:34.123457'")
+}
+
+func TestInterpolatePointer(t *testing.T) {
+	type named string
+
+	str := "I'm fine"
+	pstr := &str
+	name := named("foo")
+	num := -42
+	unsigned := uint8(8)
+	float := float32(1.234567)
+	yes, no := true, false
+	data := []byte("I'm bytes")
+	var nilData []byte
+	arr := [...]byte{'f', 'o', 'o'}
+	tm := time.Date(2019, 4, 24, 12, 23, 34, 123456789, time.UTC)
+	ptm := &tm
+	dur := 3 * time.Second
+	valuer := sql.NullString{String: "bar", Valid: true}
+	var iface interface{} = "baz"
+	var nilStr *string
+	var nilIface interface{}
+
+	cases := []struct {
+		name    string
+		pointer interface{}
+		value   interface{}
+	}{
+		{"string", &str, str},
+		{"pointer to pointer", &pstr, str},
+		{"named type", &name, name},
+		{"int", &num, num},
+		{"uint8", &unsigned, unsigned},
+		{"float32", &float, float},
+		{"true", &yes, yes},
+		{"false", &no, no},
+		{"bytes", &data, data},
+		{"nil bytes", &nilData, nil},
+		{"byte array", &arr, arr},
+		{"pointer to *time.Time", &ptm, tm},
+		{"stringer", &dur, dur},
+		{"valuer", &valuer, valuer},
+		{"interface", &iface, iface},
+		{"pointer to nil pointer", &nilStr, nil},
+		{"pointer to nil interface", &nilIface, nil},
+	}
+	flavors := []Flavor{MySQL, PostgreSQL, SQLite, SQLServer, CQL, ClickHouse, Presto, Oracle, Informix, Doris}
+
+	for _, tc := range cases {
+		for _, flavor := range flavors {
+			t.Run(tc.name+" "+flavor.String(), func(t *testing.T) {
+				a := assert.New(t)
+				want, wantErr := encodeValue(nil, tc.value, flavor.Trait())
+				got, err := encodeValue(nil, tc.pointer, flavor.Trait())
+				a.Equal(err, wantErr)
+				a.Equal(string(got), string(want))
+			})
+		}
+	}
+
+	a := assert.New(t)
+	query, err := MySQL.Interpolate("SELECT ?, ?, ?", []interface{}{&str, &num, &yes})
+	a.NilError(err)
+	a.Equal(query, "SELECT 'I\\'m fine', -42, TRUE")
+
+	// A pointer method set is checked before the pointer is followed.
+	query, err = MySQL.Interpolate("SELECT ?", []interface{}{big.NewInt(42)})
+	a.NilError(err)
+	a.Equal(query, "SELECT '42'")
+
+	unsupported := complex(1, 2)
+	_, err = MySQL.Interpolate("SELECT ?", []interface{}{&unsupported})
+	a.Assert(errors.Is(err, ErrInterpolateUnsupportedArgs))
+}
+
+func TestInterpolateNilValuer(t *testing.T) {
+	a := assert.New(t)
+
+	// The Value method of these types has a value receiver.
+	query, err := MySQL.Interpolate("SELECT ?, ?", []interface{}{(*sql.NullString)(nil), (*errorValuer)(nil)})
+	a.NilError(err)
+	a.Equal(query, "SELECT NULL, NULL")
+
+	// A Value method with a pointer receiver can handle nil by itself.
+	query, err = MySQL.Interpolate("SELECT ?, ?", []interface{}{(*nilSafeValuer)(nil), &nilSafeValuer{}})
+	a.NilError(err)
+	a.Equal(query, "SELECT 'nil receiver', 'value'")
+
+	type row struct {
+		ID   int             `db:"id"`
+		Name *sql.NullString `db:"name"`
+	}
+	query, args := NewStruct(new(row)).InsertInto("t", row{ID: 1}).Build()
+	query, err = MySQL.Interpolate(query, args)
+	a.NilError(err)
+	a.Equal(query, "INSERT INTO t (id, name) VALUES (1, NULL)")
 }
 
 func TestInterpolateMillisecondRound(t *testing.T) {

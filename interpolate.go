@@ -236,6 +236,13 @@ func encodeValue(buf []byte, arg interface{}, trait FlavorTrait) ([]byte, error)
 		buf = append(buf, "NULL"...)
 
 	case driver.Valuer:
+		// A nil pointer cannot call a Value method with a value receiver.
+		// Treat it as NULL, the same as database/sql.
+		if rv := reflect.ValueOf(arg); rv.Kind() == reflect.Ptr && rv.IsNil() && rv.Type().Elem().Implements(typeOfSQLDriverValuer) {
+			buf = append(buf, "NULL"...)
+			return buf, nil
+		}
+
 		if val, err := v.Value(); err != nil {
 			return nil, err
 		} else {
@@ -269,6 +276,9 @@ func encodeValue(buf []byte, arg interface{}, trait FlavorTrait) ([]byte, error)
 		}
 
 		switch k := primative.Kind(); k {
+		case reflect.Ptr:
+			return encodeValue(buf, primative.Elem().Interface(), trait)
+
 		case reflect.Bool:
 			buf = trait.WriteBool(buf, primative.Bool())
 
