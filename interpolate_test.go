@@ -1080,3 +1080,90 @@ func TestInterpolatorLexerConfigFields(t *testing.T) {
 	a.NilError(err)
 	a.Equal(got, "SELECT `a?`, 1")
 }
+
+type negativeValuer int
+
+func (v negativeValuer) Value() (driver.Value, error) {
+	return int64(v), nil
+}
+
+// GHSA-2764-hvvv-v58f: a negative value interpolated right after "-" must not
+// form a "--" line comment, which would comment out the rest of the query line.
+func TestInterpolateNegativeValueAfterDash(t *testing.T) {
+	a := assert.New(t)
+
+	flavors := []struct {
+		flavor Flavor
+		first  string
+		second string
+	}{
+		{MySQL, "?", "?"},
+		{PostgreSQL, "$1", "$2"},
+		{SQLite, "?", "?"},
+		{SQLServer, "@p1", "@p2"},
+		{CQL, "?", "?"},
+		{ClickHouse, "?", "?"},
+		{Presto, "?", "?"},
+		{Oracle, ":1", ":2"},
+		{Informix, "?", "?"},
+		{Doris, "?", "?"},
+	}
+
+	negativeArgs := []interface{}{-1, int8(-1), int16(-1), int32(-1), int64(-1), float32(-1.5), -1.5, negativeValuer(-1)}
+
+	for _, tc := range flavors {
+		query := "SELECT name FROM notes WHERE score > 5-" + tc.first + " AND owner = " + tc.second
+
+		for _, arg := range negativeArgs {
+			got, err := tc.flavor.Interpolate(query, []interface{}{arg, "me"})
+			a.NilError(err)
+
+			if strings.Contains(got, "5--") ||
+				!strings.HasPrefix(got, "SELECT name FROM notes WHERE score > 5- -") ||
+				!strings.Contains(got, " AND owner = ") {
+				t.Fatalf("flavor %v arg %#v: unsafe interpolation %q", tc.flavor, arg, got)
+			}
+		}
+
+		// Non-negative values and values preceded by a space are unchanged.
+		got, err := tc.flavor.Interpolate(query, []interface{}{1, "me"})
+		a.NilError(err)
+
+		if !strings.HasPrefix(got, "SELECT name FROM notes WHERE score > 5-1") ||
+			!strings.Contains(got, " AND owner = ") {
+			t.Fatalf("flavor %v: positive value changed to %q", tc.flavor, got)
+		}
+
+		spaced := "SELECT name FROM notes WHERE score > 5 - " + tc.first + " AND owner = " + tc.second
+		got, err = tc.flavor.Interpolate(spaced, []interface{}{-1, "me"})
+		a.NilError(err)
+
+		if !strings.Contains(got, "5 - -1") || !strings.Contains(got, " AND owner = ") {
+			t.Fatalf("flavor %v: spaced dash changed to %q", tc.flavor, got)
+		}
+	}
+
+	// Exact PoC output from the advisory.
+	got, err := SQLite.Interpolate(
+		"SELECT name FROM notes WHERE score > 5-? AND owner = ?",
+		[]interface{}{-1, "me"},
+	)
+	a.NilError(err)
+	a.Equal(got, "SELECT name FROM notes WHERE score > 5- -1 AND owner = 'me'")
+
+	// Multiple adjacent placeholders after "-".
+	got, err = SQLite.Interpolate("SELECT 5-?-?", []interface{}{-1, -2})
+	a.NilError(err)
+	a.Equal(got, "SELECT 5- -1- -2")
+
+	// Numbered placeholders used out of order.
+	got, err = PostgreSQL.Interpolate("SELECT 5-$2 AND 1-$1", []interface{}{-1, -2})
+	a.NilError(err)
+	a.Equal(got, "SELECT 5- -2 AND 1- -1")
+
+	// Custom interpolators share the same protection.
+	in := NewInterpolator(&InterpolateConfig{Placeholder: InterpolateQuestionMark})
+	got, err = in.Interpolate("SELECT 5-?", []interface{}{-1}, SQLite)
+	a.NilError(err)
+	a.Equal(got, "SELECT 5- -1")
+}
