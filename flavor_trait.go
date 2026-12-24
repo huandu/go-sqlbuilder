@@ -119,6 +119,9 @@ const (
 	// ClickHouseFloat keeps non-finite values lowercase and whole numbers
 	// floating-point typed.
 	ClickHouseFloat
+	// PostgresFloat renders non-finite values as quoted strings with a cast,
+	// e.g. 'NaN'::float8. PostgreSQL reads a bare NaN as a column name.
+	PostgresFloat
 )
 
 // FlavorConfig describes the deviations of a flavor from standard SQL. Every
@@ -721,6 +724,17 @@ func (t FlavorTrait) WriteFloat(buf []byte, f float64, bitSize int) []byte {
 		}
 	}
 
+	if t.config.Float == PostgresFloat {
+		switch {
+		case math.IsNaN(f):
+			return append(buf, "'NaN'::float8"...)
+		case math.IsInf(f, 1):
+			return append(buf, "'Infinity'::float8"...)
+		case math.IsInf(f, -1):
+			return append(buf, "'-Infinity'::float8"...)
+		}
+	}
+
 	start := len(buf)
 	buf = strconv.AppendFloat(buf, f, 'g', -1, bitSize)
 
@@ -777,6 +791,7 @@ var flavorConfigs = []*FlavorConfig{
 		TimeFormat: "'2006-01-02 15:04:05.999999 MST'",
 		Bytes:      PostgresByteaBytes,
 		String:     PostgresString,
+		Float:      PostgresFloat,
 	},
 	SQLite: {
 		Name:               "SQLite",
