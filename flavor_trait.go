@@ -162,10 +162,16 @@ type FlavorConfig struct {
 
 	// BareUnion omits parentheses around UNION members (SQLite).
 	BareUnion bool
+	// UnionDistinct writes "UNION DISTINCT" instead of a plain "UNION", which
+	// ClickHouse rejects by default.
+	UnionDistinct bool
 	// UnionNestedSelect wraps a paginated UNION in an outer SELECT.
 	UnionNestedSelect bool
 	// UnionNestedSelectWithoutLimit also wraps a UNION that only has an offset.
 	UnionNestedSelectWithoutLimit bool
+	// UnionNestedSelectOrderBy also wraps a UNION that has an ORDER BY, for
+	// flavors that reject ORDER BY after a parenthesized member (ClickHouse).
+	UnionNestedSelectOrderBy bool
 
 	// OmitColumnQualifier suppresses the "table." prefix on selected columns.
 	OmitColumnQualifier bool
@@ -411,10 +417,21 @@ func (t FlavorTrait) NeedsParen() bool {
 	return !t.config.BareUnion
 }
 
+// UnionDistinct reports whether UNION must be written as "UNION DISTINCT".
+func (t FlavorTrait) UnionDistinct() bool {
+	return t.config.UnionDistinct
+}
+
 // NeedsNestedSelect reports whether a paginated UNION needs an outer SELECT.
 func (t FlavorTrait) NeedsNestedSelect(hasLimit, hasOffset bool) bool {
 	return t.config.UnionNestedSelect &&
 		(hasLimit || (hasOffset && t.config.UnionNestedSelectWithoutLimit))
+}
+
+// NeedsNestedSelectForOrderBy reports whether a UNION with an ORDER BY needs an
+// outer SELECT.
+func (t FlavorTrait) NeedsNestedSelectForOrderBy() bool {
+	return t.config.UnionNestedSelect && t.config.UnionNestedSelectOrderBy
 }
 
 // QualifyColumns reports whether selected columns should be prefixed with the
@@ -834,10 +851,13 @@ var flavorConfigs = []*FlavorConfig{
 		// ClickHouse applies string-literal backslash escapes inside
 		// backtick-quoted identifiers, so a trailing backslash can consume
 		// the doubled delimiter and close the identifier early.
-		QuoteEscapeBackslash: true,
-		Pagination:           LimitOffsetPagination,
-		SupportsILike:        true,
-		DistinctFrom:         CaseDistinctFrom,
+		QuoteEscapeBackslash:     true,
+		Pagination:               LimitOffsetPagination,
+		UnionDistinct:            true,
+		UnionNestedSelect:        true,
+		UnionNestedSelectOrderBy: true,
+		SupportsILike:            true,
+		DistinctFrom:             CaseDistinctFrom,
 		Interpolate: InterpolateConfig{
 			Placeholder:           InterpolateQuestionMark,
 			HashComment:           true,

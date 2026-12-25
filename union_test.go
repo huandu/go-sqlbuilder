@@ -92,6 +92,27 @@ func TestUnionForSQLite(t *testing.T) {
 	a.Equal(sql, "SELECT id, name FROM users WHERE created_at > DATE('now', '-15 days') UNION ALL SELECT id, nick_name FROM user_extras WHERE status IN (1, 2, 3) ORDER BY id LIMIT ? OFFSET ?")
 }
 
+func TestUnionForClickHouse(t *testing.T) {
+	a := assert.New(t)
+	sb1 := Select("id").From("a")
+	sb2 := Select("id").From("b")
+
+	// A plain UNION is rejected unless union_default_mode is set.
+	sql, _ := Union(sb1, sb2).BuildWithFlavor(ClickHouse)
+	a.Equal(sql, "(SELECT id FROM a) UNION DISTINCT (SELECT id FROM b)")
+
+	sql, _ = UnionAll(sb1, sb2).BuildWithFlavor(ClickHouse)
+	a.Equal(sql, "(SELECT id FROM a) UNION ALL (SELECT id FROM b)")
+
+	// ORDER BY and LIMIT are not allowed after a parenthesized member.
+	sql, _ = UnionAll(sb1, sb2).OrderByDesc("id").BuildWithFlavor(ClickHouse)
+	a.Equal(sql, "SELECT * FROM ( (SELECT id FROM a) UNION ALL (SELECT id FROM b) ) ORDER BY id DESC")
+
+	sql, args := Union(sb1, sb2).OrderByAsc("id").Limit(10).Offset(5).BuildWithFlavor(ClickHouse)
+	a.Equal(sql, "SELECT * FROM ( (SELECT id FROM a) UNION DISTINCT (SELECT id FROM b) ) ORDER BY id ASC LIMIT ? OFFSET ?")
+	a.Equal(args, []interface{}{10, 5})
+}
+
 func TestUnionBuilderGetFlavor(t *testing.T) {
 	a := assert.New(t)
 	ub := newUnionBuilder()
@@ -211,11 +232,11 @@ func ExampleUnionBuilder_limit_offset() {
 	// #5: (SELECT * FROM user1) UNION (SELECT * FROM user2) ORDER BY id LIMIT ?
 	//
 	// ClickHouse
-	// #1: (SELECT * FROM user1) UNION (SELECT * FROM user2)
-	// #2: (SELECT * FROM user1) UNION (SELECT * FROM user2)
-	// #3: (SELECT * FROM user1) UNION (SELECT * FROM user2) LIMIT ? OFFSET ?
-	// #4: (SELECT * FROM user1) UNION (SELECT * FROM user2) LIMIT ?
-	// #5: (SELECT * FROM user1) UNION (SELECT * FROM user2) ORDER BY id LIMIT ? OFFSET ?
+	// #1: (SELECT * FROM user1) UNION DISTINCT (SELECT * FROM user2)
+	// #2: (SELECT * FROM user1) UNION DISTINCT (SELECT * FROM user2)
+	// #3: SELECT * FROM ( (SELECT * FROM user1) UNION DISTINCT (SELECT * FROM user2) ) LIMIT ? OFFSET ?
+	// #4: SELECT * FROM ( (SELECT * FROM user1) UNION DISTINCT (SELECT * FROM user2) ) LIMIT ?
+	// #5: SELECT * FROM ( (SELECT * FROM user1) UNION DISTINCT (SELECT * FROM user2) ) ORDER BY id LIMIT ? OFFSET ?
 	//
 	// Presto
 	// #1: (SELECT * FROM user1) UNION (SELECT * FROM user2)
