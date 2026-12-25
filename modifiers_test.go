@@ -4,6 +4,8 @@
 package sqlbuilder
 
 import (
+	"database/sql/driver"
+	"encoding/hex"
 	"fmt"
 	"testing"
 
@@ -54,6 +56,53 @@ func TestFlatten(t *testing.T) {
 
 		a.Equal(actual, expected)
 	}
+}
+
+// arrayValuer is an array with a Value method, like uuid.UUID.
+type arrayValuer [16]byte
+
+func (v arrayValuer) Value() (driver.Value, error) {
+	return hex.EncodeToString(v[:]), nil
+}
+
+// sliceValuer is a slice with a Value method, like pq.StringArray.
+type sliceValuer []string
+
+func (v sliceValuer) Value() (driver.Value, error) {
+	return fmt.Sprint([]string(v)), nil
+}
+
+func TestFlattenKeepsSingleValues(t *testing.T) {
+	a := assert.New(t)
+	id1, id2 := arrayValuer{1}, arrayValuer{2}
+	key1, key2 := []byte("key1"), []byte("key2")
+	cases := [][2]interface{}{
+		{id1, []interface{}{id1}},
+		{[]arrayValuer{id1, id2}, []interface{}{id1, id2}},
+		{[]interface{}{"foo", id1, []arrayValuer{id2}}, []interface{}{"foo", id1, id2}},
+		{[][]byte{key1, nil, key2}, []interface{}{key1, []byte(nil), key2}},
+
+		// These are still lists.
+		{[]uint8{1, 2}, []interface{}{uint8(1), uint8(2)}},
+		{[][2]int{{1, 2}, {3, 4}}, []interface{}{1, 2, 3, 4}},
+		{[]interface{}{sliceValuer{"foo", "bar"}}, []interface{}{"foo", "bar"}},
+	}
+
+	for _, c := range cases {
+		input, expected := c[0], c[1]
+		actual := Flatten(input)
+
+		a.Equal(actual, expected)
+	}
+
+	sb := Select("name").From("user")
+	sb.Where(
+		sb.In("id", Flatten([]arrayValuer{id1, id2})...),
+		sb.In("key", List([][]byte{key1, key2})),
+	)
+	sql, args := sb.Build()
+	a.Equal(sql, "SELECT name FROM user WHERE id IN (?, ?) AND key IN (?, ?)")
+	a.Equal(args, []interface{}{id1, id2, key1, key2})
 }
 
 func TestTuple(t *testing.T) {

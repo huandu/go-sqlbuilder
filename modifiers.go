@@ -8,6 +8,8 @@ import (
 	"strings"
 )
 
+var typeOfByte = reflect.TypeOf(byte(0))
+
 // Escape replaces `$` with `$$` in ident.
 func Escape(ident string) string {
 	return strings.Replace(ident, "$", "$$", -1)
@@ -27,6 +29,9 @@ func EscapeAll(ident ...string) []string {
 // Flatten recursively extracts values in slices and returns
 // a flattened []interface{} with all values.
 // If slices is not a slice, return `[]interface{}{slices}`.
+//
+// An array with a Value method, e.g. uuid.UUID, and a []byte in a [][]byte are not extracted,
+// because each of them is a single value in SQL.
 func Flatten(slices interface{}) (flattened []interface{}) {
 	v := reflect.ValueOf(slices)
 	slices, flattened = flatten(v)
@@ -46,7 +51,11 @@ func flatten(v reflect.Value) (elem interface{}, flattened []interface{}) {
 		k = v.Kind()
 	}
 
-	if k != reflect.Slice && k != reflect.Array {
+	// An array with a Value method, e.g. uuid.UUID, is a single value.
+	// A slice with a Value method, e.g. pq.StringArray, can still be used as a list.
+	isValuer := k == reflect.Array && v.Type().Implements(typeOfSQLDriverValuer)
+
+	if isValuer || (k != reflect.Slice && k != reflect.Array) {
 		if !v.IsValid() {
 			return nil, []interface{}{nil}
 		}
@@ -58,7 +67,15 @@ func flatten(v reflect.Value) (elem interface{}, flattened []interface{}) {
 		return elem, nil
 	}
 
+	itemType := v.Type().Elem()
+	isBytes := itemType.Kind() == reflect.Slice && itemType.Elem() == typeOfByte
+
 	for i, l := 0, v.Len(); i < l; i++ {
+		if isBytes {
+			flattened = append(flattened, v.Index(i).Interface())
+			continue
+		}
+
 		e, f := flatten(v.Index(i))
 
 		if e == nil {
