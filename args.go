@@ -124,10 +124,12 @@ func (args *Args) Compile(format string, initialValue ...interface{}) (query str
 func (args *Args) CompileWithFlavor(format string, flavor Flavor, initialValue ...interface{}) (query string, values []interface{}) {
 	idx := strings.IndexRune(format, '$')
 	offset := 0
+	initialValues, namedArgs := parseNamedArgs(initialValue)
 	ctx := &argsCompileContext{
 		stringBuilder: newStringBuilder(),
 		Flavor:        flavor,
-		Values:        initialValue,
+		Values:        initialValues,
+		NamedArgs:     namedArgs,
 	}
 
 	if ctx.Flavor == invalidFlavor {
@@ -299,7 +301,7 @@ func parseNamedArgs(initialValue []interface{}) (values []interface{}, namedValu
 		return
 	}
 
-	values = initialValue[:i]
+	values = initialValue[:i:i]
 	namedValues = make([]sql.NamedArg, 0, size-i)
 
 	for ; i < size; i++ {
