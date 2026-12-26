@@ -12,6 +12,9 @@ import (
 const (
 	unionDistinct = " UNION " // Default union type is DISTINCT.
 	unionAll      = " UNION ALL "
+
+	// unionExplicitDistinct is unionDistinct for flavors that reject a plain UNION.
+	unionExplicitDistinct = " UNION DISTINCT "
 )
 
 const (
@@ -198,10 +201,16 @@ func (ub *UnionBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{}
 	ub.injection.WriteTo(buf, unionMarkerInit)
 
 	trait := flavor.Trait()
-	nestedSelect := trait.NeedsNestedSelect(len(ub.limitVar) > 0, len(ub.offsetVar) > 0)
+	nestedSelect := trait.NeedsNestedSelect(len(ub.limitVar) > 0, len(ub.offsetVar) > 0) ||
+		(len(ub.orderByCols) > 0 && trait.NeedsNestedSelectForOrderBy())
 
 	if len(ub.builderVars) > 0 {
 		needParen := trait.NeedsParen()
+		opt := ub.opt
+
+		if opt == unionDistinct && trait.UnionDistinct() {
+			opt = unionExplicitDistinct
+		}
 
 		if nestedSelect {
 			buf.WriteLeadingString("SELECT * FROM (")
@@ -216,7 +225,7 @@ func (ub *UnionBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{}
 		}
 
 		for _, b := range ub.builderVars[1:] {
-			buf.WriteString(ub.opt)
+			buf.WriteString(opt)
 
 			if needParen {
 				buf.WriteRune('(')
