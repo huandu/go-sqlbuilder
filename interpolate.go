@@ -217,10 +217,21 @@ func interpolateSQL(query string, args []interface{}, flavor Flavor, d *lexer.Di
 
 		buf = append(buf, query[last:tok.Start]...)
 
+		start := len(buf)
 		var err error
 		buf, err = encodeValue(buf, args[idx-1], trait)
 		if err != nil {
 			return "", err
+		}
+
+		// A negative value right after "-" forms "--", which most databases
+		// treat as the start of a line comment and would swallow the rest of
+		// the line. Insert a space between the two dashes so the encoded value
+		// remains a value for every flavor.
+		if start > 0 && buf[start-1] == '-' && len(buf) > start && buf[start] == '-' {
+			buf = append(buf, 0)
+			copy(buf[start+1:], buf[start:])
+			buf[start] = ' '
 		}
 
 		last = tok.End
