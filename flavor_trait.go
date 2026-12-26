@@ -116,12 +116,14 @@ type FloatLiteralStyle int
 const (
 	// StandardFloat uses strconv's shortest representation.
 	StandardFloat FloatLiteralStyle = iota
-	// ClickHouseFloat keeps non-finite values lowercase and whole numbers
-	// floating-point typed.
+	// ClickHouseFloat keeps non-finite values lowercase.
 	ClickHouseFloat
 	// PostgresFloat renders non-finite values as quoted strings with a cast,
 	// e.g. 'NaN'::float8. PostgreSQL reads a bare NaN as a column name.
 	PostgresFloat
+	// SQLiteFloat writes infinities as out-of-range literals and NaN as NULL,
+	// as SQLite stores them.
+	SQLiteFloat
 )
 
 // FlavorConfig describes the deviations of a flavor from standard SQL. Every
@@ -221,6 +223,11 @@ type FlavorConfig struct {
 	String StringLiteralStyle
 	// Float selects the float literal syntax. The default is StandardFloat.
 	Float FloatLiteralStyle
+	// FloatWholeNeedsDecimal appends ".0" to whole float values so that the
+	// server infers a floating-point type rather than an integer. Needed by
+	// flavors such as ClickHouse and SQLite; PostgreSQL must leave it off, as
+	// "3.0" is numeric and would prevent index scans on integer columns.
+	FloatWholeNeedsDecimal bool
 }
 
 // FlavorTrait is the immutable behavior descriptor of a flavor. Obtain one
@@ -752,10 +759,21 @@ func (t FlavorTrait) WriteFloat(buf []byte, f float64, bitSize int) []byte {
 		}
 	}
 
+	if t.config.Float == SQLiteFloat {
+		switch {
+		case math.IsNaN(f):
+			return append(buf, "NULL"...)
+		case math.IsInf(f, 1):
+			return append(buf, "9e999"...)
+		case math.IsInf(f, -1):
+			return append(buf, "-9e999"...)
+		}
+	}
+
 	start := len(buf)
 	buf = strconv.AppendFloat(buf, f, 'g', -1, bitSize)
 
-	if t.config.Float == ClickHouseFloat && !bytes.ContainsAny(buf[start:], ".eE") {
+	if t.config.FloatWholeNeedsDecimal && !bytes.ContainsAny(buf[start:], ".eE") {
 		buf = append(buf, ".0"...)
 	}
 
@@ -822,9 +840,11 @@ var flavorConfigs = []*FlavorConfig{
 			BacktickIdent: true,
 			BracketIdent:  true,
 		},
-		TimeFormat:      "'2006-01-02 15:04:05.000'",
-		TimeMillisecond: true,
-		String:          SQLiteString,
+		TimeFormat:             "'2006-01-02 15:04:05.000'",
+		TimeMillisecond:        true,
+		String:                 SQLiteString,
+		Float:                  SQLiteFloat,
+		FloatWholeNeedsDecimal: true,
 	},
 	SQLServer: {
 		Name:                     "SQLServer",
@@ -882,9 +902,10 @@ var flavorConfigs = []*FlavorConfig{
 			BackslashEscape:       true,
 			BacktickIdent:         true,
 		},
-		Bytes:  UnhexBytes,
-		String: ClickHouseString,
-		Float:  ClickHouseFloat,
+		Bytes:                  UnhexBytes,
+		String:                 ClickHouseString,
+		Float:                  ClickHouseFloat,
+		FloatWholeNeedsDecimal: true,
 	},
 	Presto: {
 		Name:         "Presto",

@@ -272,6 +272,43 @@ func TestFlavorDeriveDefaults(t *testing.T) {
 	a.Equal(derived.Quote("a`b"), "`a``b`")
 }
 
+func TestFloatWholeNeedsDecimal(t *testing.T) {
+	// Only flavors that infer an integer for a whole numeric literal need ".0".
+	// PostgreSQL must keep "3": "3.0" is numeric and prevents index scans on
+	// integer columns in WHERE / IN.
+	flavors := []Flavor{
+		MySQL, PostgreSQL, SQLite, SQLServer, CQL,
+		ClickHouse, Presto, Oracle, Informix, Doris,
+	}
+
+	for _, flavor := range flavors {
+		got := flavor.Trait().WriteFloat(nil, 3, 64)
+		want := "3"
+		if flavor == SQLite || flavor == ClickHouse {
+			want = "3.0"
+		}
+
+		if string(got) != want {
+			t.Errorf("%s.WriteFloat(3) = %q, want %q", flavor, got, want)
+		}
+	}
+
+	// The option can be adjusted independently of FloatLiteralStyle.
+	pgDecimal := PostgreSQL.Derive(func(c *FlavorConfig) {
+		c.FloatWholeNeedsDecimal = true
+	})
+	if got := pgDecimal.Trait().WriteFloat(nil, 3, 64); string(got) != "3.0" {
+		t.Errorf("derived PostgreSQL WriteFloat(3) = %q, want 3.0", got)
+	}
+
+	sqlitePlain := SQLite.Derive(func(c *FlavorConfig) {
+		c.FloatWholeNeedsDecimal = false
+	})
+	if got := sqlitePlain.Trait().WriteFloat(nil, 3, 64); string(got) != "3" {
+		t.Errorf("derived SQLite WriteFloat(3) = %q, want 3", got)
+	}
+}
+
 func TestFlavorTraitLayout(t *testing.T) {
 	// FlavorTrait is deliberately a two-pointer value, like string, so that
 	// Flavor.Trait can return it by value without copying the config.

@@ -44,7 +44,7 @@ func (c *clause) Build(flavor Flavor, initialArg ...interface{}) (sql string, ar
 	exprs := filterEmptyStrings(c.andExprs)
 
 	if len(exprs) == 0 {
-		return
+		return "", initialArg
 	}
 
 	buf := newStringBuilder()
