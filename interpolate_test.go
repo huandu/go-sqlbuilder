@@ -103,7 +103,7 @@ func TestFlavorInterpolate(t *testing.T) {
 		{
 			PostgreSQL,
 			"SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $a", []interface{}{true, false, float32(1.234567), float64(9.87654321), []byte(nil), []byte("I'm bytes"), dt, time.Time{}, nil, 10, 11, 12},
-			"SELECT TRUE, FALSE, 1.234567, 9.87654321, NULL, E'\\\\x49276D206279746573'::bytea, '2019-04-24 12:23:34.123457 CST', '0000-00-00', NULL, 11, $a", nil,
+			"SELECT TRUE, FALSE, 1.234567, 9.87654321, NULL, E'\\\\x49276D206279746573'::bytea, '2019-04-24 12:23:34.123457+08:00', '0000-00-00', NULL, 11, $a", nil,
 		},
 		{
 			PostgreSQL,
@@ -853,6 +853,33 @@ func TestInterpolateMillisecondRound(t *testing.T) {
 		}
 		if got != tc.want {
 			t.Errorf("%v %s: got %s, want %s", tc.flavor, tc.tm, got, tc.want)
+		}
+	}
+}
+
+func TestInterpolatePostgreSQLTimeZoneOffset(t *testing.T) {
+	// Zone abbreviations are ambiguous in PostgreSQL: it reads "IST" as
+	// Israel (+02:00) and "CST" as US Central (-06:00), and rejects ones it
+	// doesn't know such as "WIB". Times must carry a numeric offset instead.
+	cases := []struct {
+		tm   time.Time
+		want string
+	}{
+		{time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC), "SELECT '2024-01-01 10:00:00+00:00'"},
+		{time.Date(2024, 1, 1, 10, 0, 0, 0, time.FixedZone("IST", 5*60*60+30*60)), "SELECT '2024-01-01 10:00:00+05:30'"},
+		{time.Date(2024, 1, 1, 10, 0, 0, 0, time.FixedZone("CST", 8*60*60)), "SELECT '2024-01-01 10:00:00+08:00'"},
+		{time.Date(2024, 1, 1, 10, 0, 0, 0, time.FixedZone("WIB", 7*60*60)), "SELECT '2024-01-01 10:00:00+07:00'"},
+		{time.Date(2024, 1, 1, 10, 0, 0, 0, time.FixedZone("CST", -6*60*60)), "SELECT '2024-01-01 10:00:00-06:00'"},
+	}
+
+	for _, tc := range cases {
+		got, err := PostgreSQL.Interpolate("SELECT $1", []interface{}{tc.tm})
+		if err != nil {
+			t.Fatalf("%s: %s", tc.tm, err)
+		}
+
+		if got != tc.want {
+			t.Errorf("%s: got %s, want %s", tc.tm, got, tc.want)
 		}
 	}
 }
