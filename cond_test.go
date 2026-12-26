@@ -51,11 +51,13 @@ func TestCond(t *testing.T) {
 		newTestPair("$a IN ($1, $2)", func(c *Cond) string { return c.In("$a", List([]int{1, 2})) }),
 		newTestPair("0 = 1", func(c *Cond) string { return c.In("$a", List([]int{})) }),
 		newTestPair("$a IN ($1, $2)", func(c *Cond) string { return c.In("$a", 1, List([]int{}), 2) }),
+		newTestPair("$a IN ($1)", func(c *Cond) string { return c.In("$a", List([]int{}), 1, List([]int{})) }),
 		newTestPair("$a NOT IN ($1, $2, $3)", func(c *Cond) string { return c.NotIn("$a", 1, 2, 3) }),
 		newTestPair("0 = 0", func(c *Cond) string { return c.NotIn("$a") }),
 		newTestPair("$a NOT IN ($1, $2)", func(c *Cond) string { return c.NotIn("$a", List([]int{1, 2})) }),
 		newTestPair("0 = 0", func(c *Cond) string { return c.NotIn("$a", List([]int{})) }),
 		newTestPair("$a NOT IN ($1, $2)", func(c *Cond) string { return c.NotIn("$a", 1, List([]int{}), 2) }),
+		newTestPair("$a NOT IN ($1)", func(c *Cond) string { return c.NotIn("$a", List([]int{}), 1, List([]int{})) }),
 		newTestPair("$a LIKE $1", func(c *Cond) string { return c.Like("$a", "%Huan%") }),
 		newTestPair("$a ILIKE $1", func(c *Cond) string { return c.ILike("$a", "%Huan%") }),
 		newTestPair("$a NOT LIKE $1", func(c *Cond) string { return c.NotLike("$a", "%Huan%") }),
@@ -69,10 +71,16 @@ func TestCond(t *testing.T) {
 		newTestPair("NOT EXISTS ($1)", func(c *Cond) string { return c.NotExists(1) }),
 		newTestPair("$a > ANY ($1, $2)", func(c *Cond) string { return c.Any("$a", ">", 1, 2) }),
 		newTestPair("0 = 1", func(c *Cond) string { return c.Any("$a", ">") }),
+		newTestPair("0 = 1", func(c *Cond) string { return c.Any("$a", ">", List([]int{})) }),
+		newTestPair("$a > ANY ($1, $2)", func(c *Cond) string { return c.Any("$a", ">", 1, List([]int{}), 2) }),
 		newTestPair("$a < ALL ($1)", func(c *Cond) string { return c.All("$a", "<", 1) }),
 		newTestPair("0 = 1", func(c *Cond) string { return c.All("$a", "<") }),
+		newTestPair("0 = 1", func(c *Cond) string { return c.All("$a", "<", List([]int{})) }),
+		newTestPair("$a < ALL ($1)", func(c *Cond) string { return c.All("$a", "<", List([]int{}), 1) }),
 		newTestPair("$a > SOME ($1, $2, $3)", func(c *Cond) string { return c.Some("$a", ">", 1, 2, 3) }),
 		newTestPair("0 = 1", func(c *Cond) string { return c.Some("$a", ">") }),
+		newTestPair("0 = 1", func(c *Cond) string { return c.Some("$a", ">", List([]int{})) }),
+		newTestPair("$a > SOME ($1)", func(c *Cond) string { return c.Some("$a", ">", List([]int{}), 1) }),
 		newTestPair("$a IS DISTINCT FROM $1", func(c *Cond) string { return c.IsDistinctFrom("$a", 1) }),
 		newTestPair("$a IS NOT DISTINCT FROM $1", func(c *Cond) string { return c.IsNotDistinctFrom("$a", 1) }),
 		newTestPair("$1", func(c *Cond) string { return c.Var(123) }),
@@ -254,6 +262,36 @@ func TestCondMisuse(t *testing.T) {
 
 	a.Equal(sql, "SELECT * FROM t1 WHERE /* INVALID ARG $256 */")
 	a.Equal(args, nil)
+}
+
+func TestFilterEmptyListsDoesNotMutateCallerSlice(t *testing.T) {
+	a := assert.New(t)
+	empty := List([]int{})
+	values := make([]interface{}, 0, 8)
+	values = append(values, 1, empty, 2, empty, 3)
+	snapshot := append([]interface{}(nil), values...)
+
+	cond := newCond()
+	expr := cond.In("id", values...)
+	a.Equal(values, snapshot)
+
+	sql, args := cond.Args.Compile(expr)
+	a.Equal(sql, "id IN (?, ?, ?)")
+	a.Equal(args, []interface{}{1, 2, 3})
+
+	expr = cond.NotIn("id", values...)
+	a.Equal(values, snapshot)
+
+	sql, args = cond.Args.Compile(expr)
+	a.Equal(sql, "id NOT IN (?, ?, ?)")
+	a.Equal(args, []interface{}{1, 2, 3})
+
+	expr = cond.Any("id", ">", values...)
+	a.Equal(values, snapshot)
+
+	sql, args = cond.Args.Compile(expr)
+	a.Equal(sql, "id > ANY (?, ?, ?)")
+	a.Equal(args, []interface{}{1, 2, 3})
 }
 
 func newCond() *Cond {

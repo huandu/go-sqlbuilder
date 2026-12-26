@@ -472,6 +472,8 @@ func (c *Cond) Any(field, op string, values ...interface{}) string {
 		return ""
 	}
 
+	values = filterEmptyLists(values)
+
 	// Empty values means "false".
 	if len(values) == 0 {
 		return "0 = 1"
@@ -495,6 +497,8 @@ func (c *Cond) All(field, op string, values ...interface{}) string {
 		return ""
 	}
 
+	values = filterEmptyLists(values)
+
 	// Empty values means "false".
 	if len(values) == 0 {
 		return "0 = 1"
@@ -517,6 +521,8 @@ func (c *Cond) Some(field, op string, values ...interface{}) string {
 	if len(field) == 0 || len(op) == 0 {
 		return ""
 	}
+
+	values = filterEmptyLists(values)
 
 	// Empty values means "false".
 	if len(values) == 0 {
