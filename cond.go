@@ -190,6 +190,8 @@ func (c *Cond) In(field string, values ...interface{}) string {
 		return ""
 	}
 
+	values = filterEmptyLists(values)
+
 	// Empty values means "false".
 	if len(values) == 0 {
 		return "0 = 1"
@@ -210,6 +212,8 @@ func (c *Cond) NotIn(field string, values ...interface{}) string {
 	if len(field) == 0 {
 		return ""
 	}
+
+	values = filterEmptyLists(values)
 
 	// Empty values means "true".
 	if len(values) == 0 {
@@ -635,6 +639,19 @@ func (c *Cond) Var(value interface{}) string {
 
 type condBuilder struct {
 	Builder func(ctx *argsCompileContext)
+}
+
+// filterEmptyLists removes every List without any value, e.g. List([]int{}), from values.
+// Such a list is compiled to nothing and makes an invalid expression like "IN ()" or "IN (?, )".
+func filterEmptyLists(values []interface{}) []interface{} {
+	for i, v := range values {
+		if list, ok := v.(listArgs); ok && !list.isTuple && len(list.args) == 0 {
+			// Cap the slice so that append never writes to the original values.
+			return append(values[:i:i], filterEmptyLists(values[i+1:])...)
+		}
+	}
+
+	return values
 }
 
 func estimateStringsBytes(strs []string) (n int) {
