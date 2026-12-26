@@ -370,3 +370,31 @@ func TestCopyWhereClauseIndependentAppends(t *testing.T) {
 	a.Equal("WHERE id = ? AND id = ? AND id = ? AND active = ?", query)
 	a.Equal([]interface{}{0, 1, 2, true}, args)
 }
+
+func TestEmptyWhereClauseKeepsArgs(t *testing.T) {
+	a := assert.New(t)
+
+	sb := PostgreSQL.NewSelectBuilder()
+	sb.Select("*").From("user").Join("team", sb.Equal("team.kind", "core"))
+	sb.AddWhereClause(NewWhereClause()).GroupBy("user.id").Having(sb.GreaterThan("COUNT(*)", 1))
+	query, args := sb.Build()
+	a.Equal("SELECT * FROM user JOIN team ON team.kind = $1  GROUP BY user.id HAVING COUNT(*) > $2", query)
+	a.Equal([]interface{}{"core", 1}, args)
+
+	ub := MySQL.NewUpdateBuilder()
+	ub.Update("user").Set(ub.Assign("status", "active"))
+	ub.AddWhereClause(NewWhereClause()).Limit(10)
+	query, args = ub.Build()
+	a.Equal("UPDATE user SET status = ?  LIMIT ?", query)
+	a.Equal([]interface{}{"active", 10}, args)
+
+	db := PostgreSQL.NewDeleteBuilder()
+	db.With(With(CTETable("old").As(Buildf("SELECT id FROM user WHERE age > %v", 90))))
+	db.DeleteFrom("user").AddWhereClause(NewWhereClause())
+	_, args = db.Build()
+	a.Equal([]interface{}{90}, args)
+
+	query, args = NewWhereClause().Build()
+	a.Equal("", query)
+	a.Equal(0, len(args))
+}

@@ -64,7 +64,7 @@ var _ Builder = new(whereClauseProxy)
 // BuildWithFlavor builds a WHERE clause with the specified flavor and initial arguments.
 func (wc *WhereClause) BuildWithFlavor(flavor Flavor, initialArg ...interface{}) (sql string, args []interface{}) {
 	if wc == nil || len(wc.clauses) == 0 {
-		return "", nil
+		return "", initialArg
 	}
 
 	buf := newStringBuilder()
