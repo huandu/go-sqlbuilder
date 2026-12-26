@@ -124,6 +124,19 @@ const (
 	// SQLiteFloat writes infinities as out-of-range literals and NaN as NULL,
 	// as SQLite stores them.
 	SQLiteFloat
+	// OracleFloat writes non-finite values as the BINARY_FLOAT and
+	// BINARY_DOUBLE literals Oracle supplies for them, e.g.
+	// BINARY_DOUBLE_NAN and -BINARY_DOUBLE_INFINITY.
+	OracleFloat
+	// PrestoFloat writes non-finite values with the nan() and infinity()
+	// functions, as Presto and Trino read a bare NaN as a column name.
+	PrestoFloat
+	// CQLFloat writes non-finite values as the NaN and Infinity float
+	// constants CQL defines.
+	CQLFloat
+	// DorisFloat writes non-finite values as casts from strings, the form
+	// Doris documents for generating them, e.g. CAST('NaN' AS DOUBLE).
+	DorisFloat
 )
 
 // FlavorConfig describes the deviations of a flavor from standard SQL. Every
@@ -770,6 +783,58 @@ func (t FlavorTrait) WriteFloat(buf []byte, f float64, bitSize int) []byte {
 		}
 	}
 
+	if t.config.Float == OracleFloat {
+		kind := "BINARY_DOUBLE"
+		if bitSize == 32 {
+			kind = "BINARY_FLOAT"
+		}
+		switch {
+		case math.IsNaN(f):
+			return append(buf, kind+"_NAN"...)
+		case math.IsInf(f, 1):
+			return append(buf, kind+"_INFINITY"...)
+		case math.IsInf(f, -1):
+			return append(buf, "-"+kind+"_INFINITY"...)
+		}
+	}
+
+	if t.config.Float == PrestoFloat {
+		switch {
+		case math.IsNaN(f):
+			return append(buf, "nan()"...)
+		case math.IsInf(f, 1):
+			return append(buf, "infinity()"...)
+		case math.IsInf(f, -1):
+			return append(buf, "-infinity()"...)
+		}
+	}
+
+	if t.config.Float == CQLFloat {
+		switch {
+		case math.IsNaN(f):
+			return append(buf, "NaN"...)
+		case math.IsInf(f, 1):
+			return append(buf, "Infinity"...)
+		case math.IsInf(f, -1):
+			return append(buf, "-Infinity"...)
+		}
+	}
+
+	if t.config.Float == DorisFloat {
+		kind := "DOUBLE"
+		if bitSize == 32 {
+			kind = "FLOAT"
+		}
+		switch {
+		case math.IsNaN(f):
+			return append(buf, "CAST('NaN' AS "+kind+")"...)
+		case math.IsInf(f, 1):
+			return append(buf, "CAST('Infinity' AS "+kind+")"...)
+		case math.IsInf(f, -1):
+			return append(buf, "CAST('-Infinity' AS "+kind+")"...)
+		}
+	}
+
 	start := len(buf)
 	buf = strconv.AppendFloat(buf, f, 'g', -1, bitSize)
 
@@ -878,6 +943,7 @@ var flavorConfigs = []*FlavorConfig{
 		},
 		TimeFormat: "'2006-01-02 15:04:05.999999Z0700'",
 		Bytes:      HexNumberBytes,
+		Float:      CQLFloat,
 	},
 	ClickHouse: {
 		Name:       "ClickHouse",
@@ -917,6 +983,7 @@ var flavorConfigs = []*FlavorConfig{
 		TimeFormat:      "'2006-01-02 15:04:05.000'",
 		TimeMillisecond: true,
 		Bytes:           FromHexBytes,
+		Float:           PrestoFloat,
 	},
 	Oracle: {
 		Name:                          "Oracle",
@@ -934,6 +1001,7 @@ var flavorConfigs = []*FlavorConfig{
 		TimeSuffix:   `', 'YYYY-MM-DD HH24:MI:SS.FF')`,
 		BoolAsNumber: true,
 		Bytes:        HexToRawBytes,
+		Float:        OracleFloat,
 	},
 	Informix: {
 		Name:              "Informix",
@@ -962,6 +1030,7 @@ var flavorConfigs = []*FlavorConfig{
 		},
 		Bytes:  UnsupportedBytes,
 		String: BackslashString,
+		Float:  DorisFloat,
 	},
 }
 
