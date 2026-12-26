@@ -119,6 +119,9 @@ const (
 	// ClickHouseFloat keeps non-finite values lowercase and whole numbers
 	// floating-point typed.
 	ClickHouseFloat
+	// SQLiteFloat keeps whole numbers floating-point typed, writes infinities
+	// as out-of-range literals and NaN as NULL, as SQLite stores it.
+	SQLiteFloat
 )
 
 // FlavorConfig describes the deviations of a flavor from standard SQL. Every
@@ -721,10 +724,21 @@ func (t FlavorTrait) WriteFloat(buf []byte, f float64, bitSize int) []byte {
 		}
 	}
 
+	if t.config.Float == SQLiteFloat {
+		switch {
+		case math.IsNaN(f):
+			return append(buf, "NULL"...)
+		case math.IsInf(f, 1):
+			return append(buf, "9e999"...)
+		case math.IsInf(f, -1):
+			return append(buf, "-9e999"...)
+		}
+	}
+
 	start := len(buf)
 	buf = strconv.AppendFloat(buf, f, 'g', -1, bitSize)
 
-	if t.config.Float == ClickHouseFloat && !bytes.ContainsAny(buf[start:], ".eE") {
+	if t.config.Float != StandardFloat && !bytes.ContainsAny(buf[start:], ".eE") {
 		buf = append(buf, ".0"...)
 	}
 
@@ -793,6 +807,7 @@ var flavorConfigs = []*FlavorConfig{
 		TimeFormat:      "'2006-01-02 15:04:05.000'",
 		TimeMillisecond: true,
 		String:          SQLiteString,
+		Float:           SQLiteFloat,
 	},
 	SQLServer: {
 		Name:                     "SQLServer",
