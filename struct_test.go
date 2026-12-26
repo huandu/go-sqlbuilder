@@ -517,6 +517,64 @@ func TestStructInsertIntoAnonymousFieldHasNoPrefix(t *testing.T) {
 	a.Equal(args, []interface{}{7, "post-1", "hello"})
 }
 
+func TestStructIgnoresEmbeddedStructWithDashTag(t *testing.T) {
+	type Base struct {
+		Version int `db:"version"`
+	}
+
+	type Audit struct {
+		Base
+		Name   string `db:"name"`
+		Secret string `db:"secret"`
+	}
+
+	type Profile struct {
+		Name string `db:"name"`
+	}
+
+	type byValue struct {
+		Audit   `db:"-"`
+		Profile     // The ignored Audit.Name must not hide Profile.Name.
+		ID      int `db:"id"`
+	}
+
+	type byPointer struct {
+		*Audit `db:"-"`
+		*Profile
+		ID int `db:"id"`
+	}
+
+	type nested struct {
+		byValue
+	}
+
+	audit := Audit{Base: Base{Version: 2}, Name: "hidden", Secret: "hidden"}
+	profile := Profile{Name: "foo"}
+	cases := []interface{}{
+		byValue{Audit: audit, Profile: profile, ID: 1},
+		byPointer{Audit: &audit, Profile: &profile, ID: 1},
+		nested{byValue{Audit: audit, Profile: profile, ID: 1}},
+	}
+
+	for _, value := range cases {
+		t.Run(reflect.TypeOf(value).Name(), func(t *testing.T) {
+			a := assert.New(t)
+			st := NewStruct(value).For(PostgreSQL)
+
+			sql, _ := st.SelectFrom("user").Build()
+			a.Equal(sql, "SELECT user.id, user.name FROM user")
+
+			sql, args := st.InsertInto("user", value).Build()
+			a.Equal(sql, "INSERT INTO user (id, name) VALUES ($1, $2)")
+			a.Equal(args, []interface{}{1, "foo"})
+
+			sql, args = st.Update("user", value).Build()
+			a.Equal(sql, "UPDATE user SET id = $1, name = $2")
+			a.Equal(args, []interface{}{1, "foo"})
+		})
+	}
+}
+
 func TestStructTaggedTimeFieldRemainsScalar(t *testing.T) {
 	a := assert.New(t)
 	st := NewStruct(new(structTimeValueForTest))
