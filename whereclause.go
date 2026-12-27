@@ -124,7 +124,7 @@ func (wc *WhereClause) AddWhereExpr(args *Args, andExpr ...string) *WhereClause 
 
 	wc.clauses = append(wc.clauses, clause{
 		args:     args,
-		andExprs: andExpr,
+		andExprs: append([]string(nil), andExpr...),
 	})
 	return wc
 }
@@ -138,6 +138,7 @@ func (wc *WhereClause) AddWhereClause(whereClause *WhereClause) *WhereClause {
 		return wc
 	}
 
-	wc.clauses = append(wc.clauses, whereClause.clauses...)
+	// Copy the expressions so that appending to one WhereClause never changes the other.
+	wc.clauses = append(wc.clauses, CopyWhereClause(whereClause).clauses...)
 	return wc
 }

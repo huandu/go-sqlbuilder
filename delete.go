@@ -172,7 +172,7 @@ func (db *DeleteBuilder) AddWhereClause(whereClause *WhereClause) *DeleteBuilder
 // It's recommended to use OrderByAsc or OrderByDesc instead for better support of multiple ORDER BY columns with different directions.
 // OrderBy combined with Asc/Desc only supports a single direction for all columns.
 func (db *DeleteBuilder) OrderBy(col ...string) *DeleteBuilder {
-	db.orderByCols = col
+	db.orderByCols = append([]string(nil), col...)
 	db.marker = deleteMarkerAfterOrderBy
 	return db
 }

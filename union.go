@@ -113,7 +113,7 @@ func (ub *UnionBuilder) union(opt string, builders ...Builder) *UnionBuilder {
 // It's recommended to use OrderByAsc or OrderByDesc instead for better support of multiple ORDER BY columns with different directions.
 // OrderBy combined with Asc/Desc only supports a single direction for all columns.
 func (ub *UnionBuilder) OrderBy(col ...string) *UnionBuilder {
-	ub.orderByCols = col
+	ub.orderByCols = append([]string(nil), col...)
 	ub.marker = unionMarkerAfterOrderBy
 	return ub
 }

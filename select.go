@@ -149,7 +149,7 @@ func (sb *SelectBuilder) With(builder *CTEBuilder) *SelectBuilder {
 
 // Select sets columns in SELECT.
 func (sb *SelectBuilder) Select(col ...string) *SelectBuilder {
-	sb.selectCols = col
+	sb.selectCols = append([]string(nil), col...)
 	sb.marker = selectMarkerAfterSelect
 	return sb
 }
