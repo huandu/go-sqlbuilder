@@ -3,6 +3,7 @@ package sqlbuilder
 import (
 	"database/sql"
 	"database/sql/driver"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math/big"
@@ -1301,4 +1302,31 @@ func TestInterpolateNegativeValueAfterDash(t *testing.T) {
 	got, err = in.Interpolate("SELECT 5-?", []interface{}{-1}, SQLite)
 	a.NilError(err)
 	a.Equal(got, "SELECT 5- -1")
+}
+
+// TestInterpolateJSONRawMessage verifies that json.RawMessage is written as a string.
+// JSON columns reject binary literals, e.g. _binary'{}' in MySQL and '\x7b7d'::bytea in PostgreSQL.
+func TestInterpolateJSONRawMessage(t *testing.T) {
+	a := assert.New(t)
+	raw := json.RawMessage(`{"name":"it's"}`)
+	cases := map[Flavor]string{
+		MySQL:      `'{\"name\":\"it\'s\"}'`,
+		PostgreSQL: `E'{\"name\":\"it\'s\"}'`,
+		SQLite:     `'{"name":"it''s"}'`,
+		SQLServer:  `N'{"name":"it''s"}'`,
+		CQL:        `'{"name":"it''s"}'`,
+		ClickHouse: `'{\"name\":\"it\'s\"}'`,
+		Presto:     `'{"name":"it''s"}'`,
+		Oracle:     `'{"name":"it''s"}'`,
+		Informix:   `'{"name":"it''s"}'`,
+		Doris:      `'{\"name\":\"it\'s\"}'`,
+	}
+
+	for flavor, expected := range cases {
+		ib := flavor.NewInsertBuilder().InsertInto("docs").Cols("a", "b", "c", "d")
+		ib.Values(raw, &raw, json.RawMessage(nil), (*json.RawMessage)(nil))
+		actual, err := flavor.Interpolate(ib.Build())
+		a.NilError(err)
+		a.Equal(actual, "INSERT INTO docs (a, b, c, d) VALUES ("+expected+", "+expected+", NULL, NULL)")
+	}
 }

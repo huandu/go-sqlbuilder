@@ -5,6 +5,7 @@ package sqlbuilder
 
 import (
 	"database/sql/driver"
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"strconv"
@@ -268,6 +269,15 @@ func encodeValue(buf []byte, arg interface{}, trait FlavorTrait) ([]byte, error)
 			buf = append(buf, "NULL"...)
 		} else {
 			buf = trait.WriteTime(buf, *v)
+		}
+
+	case json.RawMessage:
+		// Write JSON as a string because JSON columns reject binary literals.
+		// Since Go 1.27, it's also a fmt.Stringer that turns a nil value into "null".
+		if v == nil {
+			buf = append(buf, "NULL"...)
+		} else {
+			buf = trait.WriteString(buf, string(v))
 		}
 
 	default:
