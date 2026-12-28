@@ -203,6 +203,7 @@ func (ub *UnionBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{}
 	trait := flavor.Trait()
 	nestedSelect := trait.NeedsNestedSelect(len(ub.limitVar) > 0, len(ub.offsetVar) > 0) ||
 		(len(ub.orderByCols) > 0 && trait.NeedsNestedSelectForOrderBy())
+	nestedSingle := trait.NeedsNestedSelectForSingle() && ub.conflictsWithSingle()
 
 	if len(ub.builderVars) > 0 {
 		needParen := trait.NeedsParen()
@@ -212,7 +213,7 @@ func (ub *UnionBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{}
 			opt = unionExplicitDistinct
 		}
 
-		if nestedSelect {
+		if nestedSelect || nestedSingle {
 			buf.WriteLeadingString("SELECT * FROM (")
 		}
 
@@ -240,6 +241,9 @@ func (ub *UnionBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{}
 
 		if nestedSelect {
 			buf.WriteLeadingString(")")
+		} else if nestedSingle {
+			// PostgreSQL requires an alias before version 16.
+			buf.WriteLeadingString(") AS t")
 		}
 	}
 
@@ -266,6 +270,59 @@ func (ub *UnionBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{}
 	}
 
 	return ub.args.CompileWithFlavor(buf.String(), flavor, initialArg...)
+}
+
+// rowClauses tells which clauses that sort or limit rows are set in a query.
+type rowClauses struct {
+	orderBy, limit, offset bool
+}
+
+// conflictsWithSingle reports whether ub has only one builder and the result changes
+// if the ORDER BY, LIMIT and OFFSET of ub are merged into the query of that builder.
+func (ub *UnionBuilder) conflictsWithSingle() bool {
+	if len(ub.builders) != 1 {
+		return false
+	}
+
+	inner := rowClausesOf(ub.builders[0])
+	outer := ub.rowClauses()
+
+	// A merged query sorts first, then skips rows and then limits them.
+	return outer.orderBy && (inner.orderBy || inner.limit || inner.offset) ||
+		outer.limit && inner.limit ||
+		outer.offset && (inner.limit || inner.offset)
+}
+
+func (ub *UnionBuilder) rowClauses() rowClauses {
+	return rowClauses{
+		orderBy: len(ub.orderByCols) > 0,
+		limit:   len(ub.limitVar) > 0,
+		offset:  len(ub.offsetVar) > 0,
+	}
+}
+
+// rowClausesOf returns the clauses at the top level of the query built by builder.
+// Clauses in a raw SQL string are unknown.
+func rowClausesOf(builder Builder) (clauses rowClauses) {
+	switch b := builder.(type) {
+	case *SelectBuilder:
+		clauses.orderBy = len(b.orderByCols) > 0
+		clauses.limit = len(b.limitVar) > 0
+		clauses.offset = len(b.offsetVar) > 0
+
+	case *UnionBuilder:
+		clauses = b.rowClauses()
+
+		// The clauses of b are merged into its only query, too.
+		if len(b.builders) == 1 && !b.conflictsWithSingle() {
+			inner := rowClausesOf(b.builders[0])
+			clauses.orderBy = clauses.orderBy || inner.orderBy
+			clauses.limit = clauses.limit || inner.limit
+			clauses.offset = clauses.offset || inner.offset
+		}
+	}
+
+	return
 }
 
 // SetFlavor sets the flavor of compiled sql.

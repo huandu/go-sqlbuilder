@@ -190,6 +190,10 @@ type FlavorConfig struct {
 	// UnionNestedSelectOrderBy also wraps a UNION that has an ORDER BY, for
 	// flavors that reject ORDER BY after a parenthesized member (ClickHouse).
 	UnionNestedSelectOrderBy bool
+	// UnionNestedSelectSingle wraps the only member of a UNION in an outer
+	// SELECT if its ORDER BY, LIMIT or OFFSET conflicts with those of the UNION,
+	// for flavors that merge them into one query (PostgreSQL).
+	UnionNestedSelectSingle bool
 
 	// OmitColumnQualifier suppresses the "table." prefix on selected columns.
 	OmitColumnQualifier bool
@@ -455,6 +459,12 @@ func (t FlavorTrait) NeedsNestedSelect(hasLimit, hasOffset bool) bool {
 // outer SELECT.
 func (t FlavorTrait) NeedsNestedSelectForOrderBy() bool {
 	return t.config.UnionNestedSelect && t.config.UnionNestedSelectOrderBy
+}
+
+// NeedsNestedSelectForSingle reports whether the only member of a UNION needs an
+// outer SELECT if its clauses conflict with those of the UNION.
+func (t FlavorTrait) NeedsNestedSelectForSingle() bool {
+	return t.config.UnionNestedSelectSingle
 }
 
 // QualifyColumns reports whether selected columns should be prefixed with the
@@ -874,13 +884,14 @@ var flavorConfigs = []*FlavorConfig{
 		String: BackslashString,
 	},
 	PostgreSQL: {
-		Name:               "PostgreSQL",
-		InsertIgnoreSuffix: "ON CONFLICT DO NOTHING",
-		Pagination:         StandaloneOffsetPagination,
-		SupportsUpdateFrom: true,
-		Returning:          ReturningClause,
-		DeleteUsingClause:  true,
-		SupportsILike:      true,
+		Name:                    "PostgreSQL",
+		InsertIgnoreSuffix:      "ON CONFLICT DO NOTHING",
+		Pagination:              StandaloneOffsetPagination,
+		UnionNestedSelectSingle: true,
+		SupportsUpdateFrom:      true,
+		Returning:               ReturningClause,
+		DeleteUsingClause:       true,
+		SupportsILike:           true,
 		Interpolate: InterpolateConfig{
 			Placeholder:        InterpolateDollarNumber,
 			BlockCommentNested: true,

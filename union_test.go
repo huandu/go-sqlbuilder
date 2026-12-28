@@ -113,6 +113,57 @@ func TestUnionForClickHouse(t *testing.T) {
 	a.Equal(args, []interface{}{10, 5})
 }
 
+// PostgreSQL merges ORDER BY, LIMIT and OFFSET after a single parenthesized query into that query.
+func TestUnionSingleBuilderForPostgreSQL(t *testing.T) {
+	a := assert.New(t)
+	newSelect := func() *SelectBuilder {
+		return PostgreSQL.NewSelectBuilder().Select("id").From("a")
+	}
+	newUnion := func(builders ...Builder) *UnionBuilder {
+		return PostgreSQL.NewUnionBuilder().Union(builders...)
+	}
+
+	cases := []struct {
+		ub   *UnionBuilder
+		want string
+		args []interface{}
+	}{
+		// Rejected by PostgreSQL if the query is not nested, e.g. "multiple ORDER BY clauses not allowed".
+		{newUnion(newSelect().OrderByAsc("id")).OrderByDesc("id"), "SELECT * FROM ( (SELECT id FROM a ORDER BY id ASC) ) AS t ORDER BY id DESC", nil},
+		{newUnion(newSelect().Limit(3)).Limit(2), "SELECT * FROM ( (SELECT id FROM a LIMIT $1) ) AS t LIMIT $2", []interface{}{3, 2}},
+		{newUnion(newSelect().Offset(3)).Offset(2), "SELECT * FROM ( (SELECT id FROM a OFFSET $1) ) AS t OFFSET $2", []interface{}{3, 2}},
+
+		// Returns wrong rows if the query is not nested.
+		{newUnion(newSelect().Limit(3)).OrderByDesc("id"), "SELECT * FROM ( (SELECT id FROM a LIMIT $1) ) AS t ORDER BY id DESC", []interface{}{3}},
+		{newUnion(newSelect().Limit(3)).Offset(2), "SELECT * FROM ( (SELECT id FROM a LIMIT $1) ) AS t OFFSET $2", []interface{}{3, 2}},
+		{newUnion(newSelect().Offset(3)).OrderByDesc("id"), "SELECT * FROM ( (SELECT id FROM a OFFSET $1) ) AS t ORDER BY id DESC", []interface{}{3}},
+
+		// A single query inside another union.
+		{newUnion(newUnion(newSelect().Limit(3))).OrderByDesc("id"), "SELECT * FROM ( ((SELECT id FROM a LIMIT $1)) ) AS t ORDER BY id DESC", []interface{}{3}},
+		{newUnion(newUnion(newSelect(), newSelect()).Limit(3)).OrderByDesc("id"), "SELECT * FROM ( ((SELECT id FROM a) UNION (SELECT id FROM a) LIMIT $1) ) AS t ORDER BY id DESC", []interface{}{3}},
+
+		// No conflict.
+		{newUnion(newSelect()).OrderByDesc("a.id").Limit(3), "(SELECT id FROM a) ORDER BY a.id DESC LIMIT $1", []interface{}{3}},
+		{newUnion(newSelect().OrderByAsc("id")).Limit(3).Offset(2), "(SELECT id FROM a ORDER BY id ASC) LIMIT $1 OFFSET $2", []interface{}{3, 2}},
+		{newUnion(newSelect().Offset(3)).Limit(2), "(SELECT id FROM a OFFSET $1) LIMIT $2", []interface{}{3, 2}},
+		{newUnion(newSelect().OrderByAsc("id").Limit(3)), "(SELECT id FROM a ORDER BY id ASC LIMIT $1)", []interface{}{3}},
+		{newUnion(newSelect().Limit(3), newSelect().Limit(2)).OrderByAsc("id").Limit(1), "(SELECT id FROM a LIMIT $1) UNION (SELECT id FROM a LIMIT $2) ORDER BY id ASC LIMIT $3", []interface{}{3, 2, 1}},
+	}
+
+	for _, tc := range cases {
+		sql, args := tc.ub.Build()
+		a.Equal(sql, tc.want)
+		a.Equal(args, tc.args)
+
+		sql, _ = tc.ub.Clone().Build()
+		a.Equal(sql, tc.want)
+	}
+
+	// Other flavors are unchanged.
+	sql, _ := newUnion(newSelect().Limit(3)).OrderByDesc("id").BuildWithFlavor(MySQL)
+	a.Equal(sql, "(SELECT id FROM a LIMIT ?) ORDER BY id DESC")
+}
+
 func TestUnionBuilderGetFlavor(t *testing.T) {
 	a := assert.New(t)
 	ub := newUnionBuilder()
