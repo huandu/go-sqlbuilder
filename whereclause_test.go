@@ -371,6 +371,63 @@ func TestCopyWhereClauseIndependentAppends(t *testing.T) {
 	a.Equal([]interface{}{0, 1, 2, true}, args)
 }
 
+func TestAddWhereClauseIndependentAppends(t *testing.T) {
+	a := assert.New(t)
+	cond := NewCond()
+	base := NewWhereClause()
+	base.AddWhereExpr(cond.Args, cond.Equal("tenant_id", 1))
+	base.AddWhereExpr(cond.Args, cond.IsNull("deleted_at"))
+	base.AddWhereExpr(cond.Args, cond.Equal("status", "active"))
+
+	byOwner := NewWhereClause().AddWhereClause(base).AddWhereExpr(cond.Args, cond.Equal("owner_id", 7))
+	byTeam := NewWhereClause().AddWhereClause(base).AddWhereExpr(cond.Args, cond.Equal("team_id", 9))
+
+	query, args := byOwner.BuildWithFlavor(MySQL)
+	a.Equal("WHERE tenant_id = ? AND deleted_at IS NULL AND status = ? AND owner_id = ?", query)
+	a.Equal([]interface{}{1, "active", 7}, args)
+
+	query, args = byTeam.BuildWithFlavor(MySQL)
+	a.Equal("WHERE tenant_id = ? AND deleted_at IS NULL AND status = ? AND team_id = ?", query)
+	a.Equal([]interface{}{1, "active", 9}, args)
+}
+
+func TestBuildersDoNotShareSliceArguments(t *testing.T) {
+	a := assert.New(t)
+
+	// Leave spare capacity, like a slice that is built with append.
+	shared := append(make([]string, 0, 4), "a", "b")
+
+	sb1 := Select(shared...).From("t").SelectMore("c")
+	sb2 := Select(shared...).From("t").SelectMore("d")
+	a.Equal("SELECT a, b, c FROM t", sb1.String())
+	a.Equal("SELECT a, b, d FROM t", sb2.String())
+
+	sb1 = Select("*").From("t").Where(shared...).Where("c")
+	sb2 = Select("*").From("t").Where(shared...).Where("d")
+	a.Equal("SELECT * FROM t WHERE a AND b AND c", sb1.String())
+	a.Equal("SELECT * FROM t WHERE a AND b AND d", sb2.String())
+
+	ub1 := Update("t").Set(shared...).SetMore("c")
+	ub2 := Update("t").Set(shared...).SetMore("d")
+	a.Equal("UPDATE t SET a, b, c", ub1.String())
+	a.Equal("UPDATE t SET a, b, d", ub2.String())
+
+	ub1 = Update("t").Set("x = 1").OrderBy(shared...).OrderByAsc("c")
+	ub2 = Update("t").Set("x = 1").OrderBy(shared...).OrderByDesc("d")
+	a.Equal("UPDATE t SET x = 1 ORDER BY a, b, c ASC", ub1.String())
+	a.Equal("UPDATE t SET x = 1 ORDER BY a, b, d DESC", ub2.String())
+
+	db1 := DeleteFrom("t").OrderBy(shared...).OrderByAsc("c")
+	db2 := DeleteFrom("t").OrderBy(shared...).OrderByDesc("d")
+	a.Equal("DELETE FROM t ORDER BY a, b, c ASC", db1.String())
+	a.Equal("DELETE FROM t ORDER BY a, b, d DESC", db2.String())
+
+	un1 := Union(Select("a").From("t")).OrderBy(shared...).OrderByAsc("c")
+	un2 := Union(Select("a").From("t")).OrderBy(shared...).OrderByDesc("d")
+	a.Equal("(SELECT a FROM t) ORDER BY a, b, c ASC", un1.String())
+	a.Equal("(SELECT a FROM t) ORDER BY a, b, d DESC", un2.String())
+}
+
 func TestEmptyWhereClauseKeepsArgs(t *testing.T) {
 	a := assert.New(t)
 

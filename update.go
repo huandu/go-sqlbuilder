@@ -130,7 +130,7 @@ func (ub *UpdateBuilder) TableNames() (tableNames []string) {
 
 // Set sets the assignments in SET.
 func (ub *UpdateBuilder) Set(assignment ...string) *UpdateBuilder {
-	ub.assignments = assignment
+	ub.assignments = append([]string(nil), assignment...)
 	ub.marker = updateMarkerAfterSet
 	return ub
 }
@@ -223,7 +223,7 @@ func (ub *UpdateBuilder) Div(field string, value interface{}) string {
 // It's recommended to use OrderByAsc or OrderByDesc instead for better support of multiple ORDER BY columns with different directions.
 // OrderBy combined with Asc/Desc only supports a single direction for all columns.
 func (ub *UpdateBuilder) OrderBy(col ...string) *UpdateBuilder {
-	ub.orderByCols = col
+	ub.orderByCols = append([]string(nil), col...)
 	ub.marker = updateMarkerAfterOrderBy
 	return ub
 }
