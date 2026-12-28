@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
 	"strconv"
 	"strings"
@@ -1305,6 +1306,60 @@ func TestInterpolateNegativeValueAfterDash(t *testing.T) {
 }
 
 // TestInterpolateJSONRawMessage verifies that json.RawMessage is written as a string.
+// In PostgreSQL, "::" binds tighter than the minus sign and an operator like "%"
+// absorbs a minus sign that follows it.
+func TestInterpolatePostgreSQLNegativeValue(t *testing.T) {
+	a := assert.New(t)
+
+	cases := []struct {
+		query string
+		arg   interface{}
+		want  string
+	}{
+		// "-32768::smallint" is "-(32768::smallint)", which is out of range.
+		{"SELECT $1::smallint", int16(math.MinInt16), "SELECT (-32768)::smallint"},
+		{"SELECT $1::bigint", int64(math.MinInt64), "SELECT (-9223372036854775808)::bigint"},
+		{"SELECT $1::text", -1.5, "SELECT (-1.5)::text"},
+		{"SELECT $1::text", negativeValuer(-1), "SELECT (-1)::text"},
+		{"SELECT $1 \n\t::text", -1, "SELECT (-1) \n\t::text"},
+		{"SELECT 5-$1::int", -1, "SELECT 5-(-1)::int"},
+		{"SELECT id%$1::int", -1, "SELECT id%(-1)::int"},
+
+		// "%-" is a single operator.
+		{"SELECT id%$1", -1, "SELECT id% -1"},
+		{"SELECT id&$1", -1, "SELECT id& -1"},
+		{"SELECT id|$1", -1, "SELECT id| -1"},
+		{"SELECT id#$1", -1, "SELECT id# -1"},
+		{"SELECT id!=$1", -1, "SELECT id!= -1"},
+		{"SELECT r@>$1", -1, "SELECT r@> -1"},
+		{"SELECT 5-$1", -1, "SELECT 5- -1"},
+
+		// Anything else is unchanged.
+		{"SELECT id>=$1", -1, "SELECT id>=-1"},
+		{"SELECT doc->$1", -1, "SELECT doc->-1"},
+		{"SELECT id % $1", -1, "SELECT id % -1"},
+		{"SELECT CAST($1 AS int)", -1, "SELECT CAST(-1 AS int)"},
+		{"SELECT id%$1", 1, "SELECT id%1"},
+		{"SELECT $1::int", 1, "SELECT 1::int"},
+		{"SELECT $1::text", "-1", "SELECT E'-1'::text"},
+		{"SELECT id%$1", "-1", "SELECT id%E'-1'"},
+
+		// "(-0)" is the integer 0 and loses the sign.
+		{"SELECT $1::float8", math.Copysign(0, -1), "SELECT -0::float8"},
+	}
+
+	for _, tc := range cases {
+		got, err := PostgreSQL.Interpolate(tc.query, []interface{}{tc.arg})
+		a.NilError(err)
+		a.Equal(got, tc.want)
+	}
+
+	// Other flavors are unchanged.
+	got, err := MySQL.Interpolate("SELECT id%?", []interface{}{-1})
+	a.NilError(err)
+	a.Equal(got, "SELECT id%-1")
+}
+
 // JSON columns reject binary literals, e.g. _binary'{}' in MySQL and '\x7b7d'::bytea in PostgreSQL.
 func TestInterpolateJSONRawMessage(t *testing.T) {
 	a := assert.New(t)

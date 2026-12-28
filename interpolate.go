@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"reflect"
 	"strconv"
+	"strings"
 	"time"
 	"unsafe"
 
@@ -225,14 +226,8 @@ func interpolateSQL(query string, args []interface{}, flavor Flavor, d *lexer.Di
 			return "", err
 		}
 
-		// A negative value right after "-" forms "--", which most databases
-		// treat as the start of a line comment and would swallow the rest of
-		// the line. Insert a space between the two dashes so the encoded value
-		// remains a value for every flavor.
-		if start > 0 && buf[start-1] == '-' && len(buf) > start && buf[start] == '-' {
-			buf = append(buf, 0)
-			copy(buf[start+1:], buf[start:])
-			buf[start] = ' '
+		if len(buf) > start && buf[start] == '-' {
+			buf = separateNegativeValue(buf, start, query[tok.End:], trait)
 		}
 
 		last = tok.End
@@ -240,6 +235,51 @@ func interpolateSQL(query string, args []interface{}, flavor Flavor, d *lexer.Di
 
 	buf = append(buf, query[last:]...)
 	return *(*string)(unsafe.Pointer(&buf)), nil
+}
+
+// separateNegativeValue keeps the negative number in buf[start:] a single value next to
+// the SQL around it. The rest is the SQL after the number.
+func separateNegativeValue(buf []byte, start int, rest string, trait FlavorTrait) []byte {
+	isPostgres := trait.config.Float == PostgresFloat
+
+	// In PostgreSQL, "::" binds tighter than the minus sign, e.g. "-32768::smallint" means
+	// "-(32768::smallint)" and is out of range. Leave -0 alone because "(-0)" is the integer 0.
+	if isPostgres && strings.HasPrefix(strings.TrimLeft(rest, " \t\r\n\f\v"), "::") && string(buf[start:]) != "-0" {
+		buf = append(buf, 0, ')')
+		copy(buf[start+1:], buf[start:len(buf)-2])
+		buf[start] = '('
+		return buf
+	}
+
+	// A negative value right after "-" forms "--", which most databases
+	// treat as the start of a line comment and would swallow the rest of
+	// the line. Insert a space between the two dashes so the encoded value
+	// remains a value for every flavor.
+	if start > 0 && (buf[start-1] == '-' || isPostgres && endsWithPostgresOperator(buf[:start])) {
+		buf = append(buf, 0)
+		copy(buf[start+1:], buf[start:])
+		buf[start] = ' '
+	}
+
+	return buf
+}
+
+// endsWithPostgresOperator reports whether buf ends with an operator that absorbs a "-" written
+// right after it. PostgreSQL only allows an operator to end with "-" if it contains one of
+// ~ ! @ # % ^ & | ` ?, e.g. "id%-1" uses the operator "%-", but "id>-1" uses ">".
+func endsWithPostgresOperator(buf []byte) bool {
+	for i := len(buf) - 1; i >= 0; i-- {
+		switch buf[i] {
+		case '~', '!', '@', '#', '%', '^', '&', '|', '`', '?':
+			return true
+		case '+', '-', '*', '/', '<', '>', '=':
+			// The operator may continue to the left.
+		default:
+			return false
+		}
+	}
+
+	return false
 }
 
 func encodeValue(buf []byte, arg interface{}, trait FlavorTrait) ([]byte, error) {
