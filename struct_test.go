@@ -93,6 +93,18 @@ func TestStructUpdateForTag(t *testing.T) {
 	a.Equal(args, []interface{}{123, "Huan Du", 2})
 }
 
+func TestStructNilInputs(t *testing.T) {
+	a := assert.New(t)
+
+	for _, value := range []interface{}{nil, (*structUserForTest)(nil)} {
+		sql, args := userForTest.Update("user", value).Build()
+		a.Equal(sql, "UPDATE user")
+		a.Equal(args, nil)
+		a.Equal(userForTest.Addr(value), nil)
+		a.Equal(userForTest.Values(value), nil)
+	}
+}
+
 func TestStructInsertInto(t *testing.T) {
 	a := assert.New(t)
 	user := &structUserForTest{
@@ -113,7 +125,7 @@ func TestStructInsertInto(t *testing.T) {
 		ID int
 	}{789}
 
-	users := []interface{}{user, user2, &fakeUser}
+	users := []interface{}{nil, user, (*structUserForTest)(nil), user2, &fakeUser}
 
 	testInsert := map[*InsertBuilder]string{
 		userForTest.InsertInto("user", user):       "INSERT ",
@@ -160,7 +172,7 @@ func TestStructInsertIntoForTag(t *testing.T) {
 		ID int
 	}{789}
 
-	users := []interface{}{user, user2, &fakeUser}
+	users := []interface{}{nil, user, (*structUserForTest)(nil), user2, &fakeUser}
 
 	testInsertForTag := map[*InsertBuilder]string{
 		userForTest.InsertIntoForTag("user", "important", user):       "INSERT ",

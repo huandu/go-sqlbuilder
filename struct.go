@@ -379,7 +379,7 @@ func (s *Struct) updateWithTags(table string, with, without []string, value inte
 	v := reflect.ValueOf(value)
 	v = dereferencedValue(v)
 
-	if v.Type() != s.structType {
+	if !v.IsValid() || v.Type() != s.structType {
 		return ub
 	}
 
@@ -477,7 +477,7 @@ func (s *Struct) buildColsAndValuesForTag(ib *InsertBuilder, with, without []str
 		v := reflect.ValueOf(item)
 		v = dereferencedFieldValue(v)
 
-		if v.Type() == s.structType {
+		if v.IsValid() && v.Type() == s.structType {
 			vs = append(vs, v)
 		}
 	}
@@ -657,7 +657,7 @@ func (s *Struct) addrWithFields(fields []*structField, st interface{}) []interfa
 	v := reflect.ValueOf(st)
 	v = dereferencedValue(v)
 
-	if v.Type() != s.structType {
+	if !v.IsValid() || v.Type() != s.structType {
 		return nil
 	}
 
@@ -730,7 +730,7 @@ func (s *Struct) valuesWithTags(with, without []string, value interface{}) (valu
 	v := reflect.ValueOf(value)
 	v = dereferencedValue(v)
 
-	if v.Type() != s.structType {
+	if !v.IsValid() || v.Type() != s.structType {
 		return
 	}
 
