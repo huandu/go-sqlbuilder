@@ -98,6 +98,13 @@ func (sfs *structFields) parse(t reflect.Type, mapper FieldMapperFunc, prefix st
 			continue
 		}
 
+		// Parse DBTag.
+		alias, dbtag := DefaultGetAlias(&field)
+
+		if alias == "-" {
+			continue
+		}
+
 		if field.Anonymous {
 			ft := field.Type
 
@@ -106,13 +113,6 @@ func (sfs *structFields) parse(t reflect.Type, mapper FieldMapperFunc, prefix st
 				anonymous = append(anonymous, field)
 				continue
 			}
-		}
-
-		// Parse DBTag.
-		alias, dbtag := DefaultGetAlias(&field)
-
-		if alias == "-" {
-			continue
 		}
 
 		fieldOpts := parseStructFieldOptions(field)
