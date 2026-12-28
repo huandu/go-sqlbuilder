@@ -455,3 +455,39 @@ func TestEmptyWhereClauseKeepsArgs(t *testing.T) {
 	a.Equal("", query)
 	a.Equal(0, len(args))
 }
+
+func TestBuildersCopyTableJoinAndReturningSlices(t *testing.T) {
+	a := assert.New(t)
+	names := []string{"a"}
+	builders := []Builder{}
+
+	sb := PostgreSQL.NewSelectBuilder()
+	builders = append(builders, sb.Select("id").From(names...).Join("t", names...).ForUpdate(names...))
+	shared := PostgreSQL.NewSelectBuilder()
+	builders = append(builders, shared.Select("id").From("t").ForShare(names...))
+
+	ib := PostgreSQL.NewInsertBuilder()
+	builders = append(builders, ib.InsertInto("t").Values(1).Returning(names...))
+
+	ub := PostgreSQL.NewUpdateBuilder()
+	ub.Update(names...).Set("x = 1").From(names...).Returning(names...)
+	builders = append(builders, ub)
+
+	db := PostgreSQL.NewDeleteBuilder()
+	db.DeleteFrom(names...).Using(names...).Returning(names...)
+	builders = append(builders, db, CTETable("c", names...).As(Select("1")))
+
+	before := make([]string, 0, len(builders))
+
+	for _, b := range builders {
+		sql, _ := b.Build()
+		before = append(before, sql)
+	}
+
+	names[0] = "b"
+
+	for i, b := range builders {
+		sql, _ := b.Build()
+		a.Equal(sql, before[i])
+	}
+}

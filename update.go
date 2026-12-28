@@ -102,7 +102,7 @@ func (ub *UpdateBuilder) With(builder *CTEBuilder) *UpdateBuilder {
 
 // Update sets table name in UPDATE.
 func (ub *UpdateBuilder) Update(table ...string) *UpdateBuilder {
-	ub.tables = table
+	ub.tables = append([]string(nil), table...)
 	ub.marker = updateMarkerAfterUpdate
 	return ub
 }
@@ -144,7 +144,7 @@ func (ub *UpdateBuilder) SetMore(assignment ...string) *UpdateBuilder {
 
 // From sets table names of FROM in UPDATE.
 func (ub *UpdateBuilder) From(table ...string) *UpdateBuilder {
-	ub.fromTables = table
+	ub.fromTables = append([]string(nil), table...)
 	ub.marker = updateMarkerAfterFrom
 	return ub
 }
@@ -283,7 +283,7 @@ func (ub *UpdateBuilder) Limit(limit int) *UpdateBuilder {
 // Returning sets returning columns.
 // For DBMS that doesn't support RETURNING, e.g. MySQL, it will be ignored.
 func (ub *UpdateBuilder) Returning(col ...string) *UpdateBuilder {
-	ub.returning = col
+	ub.returning = append([]string(nil), col...)
 	ub.marker = updateMarkerAfterReturning
 	return ub
 }

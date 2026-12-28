@@ -170,7 +170,7 @@ func (sb *SelectBuilder) Distinct() *SelectBuilder {
 
 // From sets table names in SELECT.
 func (sb *SelectBuilder) From(table ...string) *SelectBuilder {
-	sb.tables = table
+	sb.tables = append([]string(nil), table...)
 	sb.marker = selectMarkerAfterFrom
 	return sb
 }
@@ -202,7 +202,7 @@ func (sb *SelectBuilder) Join(table string, onExpr ...string) *SelectBuilder {
 func (sb *SelectBuilder) JoinWithOption(option JoinOption, table string, onExpr ...string) *SelectBuilder {
 	sb.joinOptions = append(sb.joinOptions, option)
 	sb.joinTables = append(sb.joinTables, table)
-	sb.joinExprs = append(sb.joinExprs, onExpr)
+	sb.joinExprs = append(sb.joinExprs, append([]string(nil), onExpr...))
 	sb.marker = selectMarkerAfterJoin
 	return sb
 }
@@ -327,7 +327,7 @@ func (sb *SelectBuilder) Offset(offset int) *SelectBuilder {
 // Optional table names are appended as FOR UPDATE OF t1, t2, ...
 func (sb *SelectBuilder) ForUpdate(tables ...string) *SelectBuilder {
 	sb.forWhat = "UPDATE"
-	sb.forOf = tables
+	sb.forOf = append([]string(nil), tables...)
 	sb.marker = selectMarkerAfterFor
 	return sb
 }
@@ -336,7 +336,7 @@ func (sb *SelectBuilder) ForUpdate(tables ...string) *SelectBuilder {
 // Optional table names are appended as FOR SHARE OF t1, t2, ...
 func (sb *SelectBuilder) ForShare(tables ...string) *SelectBuilder {
 	sb.forWhat = "SHARE"
-	sb.forOf = tables
+	sb.forOf = append([]string(nil), tables...)
 	sb.marker = selectMarkerAfterFor
 	return sb
 }

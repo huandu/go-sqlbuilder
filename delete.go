@@ -99,7 +99,7 @@ func (db *DeleteBuilder) With(builder *CTEBuilder) *DeleteBuilder {
 
 // DeleteFrom sets table name in DELETE.
 func (db *DeleteBuilder) DeleteFrom(table ...string) *DeleteBuilder {
-	db.tables = table
+	db.tables = append([]string(nil), table...)
 	db.marker = deleteMarkerAfterDeleteFrom
 	return db
 }
@@ -111,7 +111,7 @@ func (db *DeleteBuilder) DeleteFrom(table ...string) *DeleteBuilder {
 //	db.DeleteFrom("orders").Using("customers").Where("orders.customer_id = customers.id", "customers.status = 'inactive'")
 //	// Generates: DELETE FROM orders USING customers WHERE orders.customer_id = customers.id AND customers.status = 'inactive'
 func (db *DeleteBuilder) Using(table ...string) *DeleteBuilder {
-	db.usingTables = table
+	db.usingTables = append([]string(nil), table...)
 	db.marker = deleteMarkerAfterUsing
 	return db
 }
@@ -232,7 +232,7 @@ func (db *DeleteBuilder) Limit(limit int) *DeleteBuilder {
 // Returning sets returning columns.
 // For DBMS that doesn't support RETURNING, e.g. MySQL, it will be ignored.
 func (db *DeleteBuilder) Returning(col ...string) *DeleteBuilder {
-	db.returning = col
+	db.returning = append([]string(nil), col...)
 	db.marker = deleteMarkerAfterReturning
 	return db
 }
