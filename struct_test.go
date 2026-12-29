@@ -596,6 +596,40 @@ func TestStructTaggedTimeFieldRemainsScalar(t *testing.T) {
 	a.Equal(sql, "SELECT e.created_at FROM events e")
 }
 
+func TestStructFullyExcludedTags(t *testing.T) {
+	type Product struct {
+		Price int    `db:"price" fieldtag:"price"`
+		Stock int    `db:"stock" fieldtag:"stock" fieldopt:"omitempty(price)"`
+		Note  string `db:"note"`
+	}
+	p := Product{Price: 25}
+	base := NewStruct(p)
+	a := assert.New(t)
+
+	for _, s := range []*Struct{
+		base.WithTag("missing").WithoutTag("price"),
+		base.WithTag("price").WithoutTag("price"),
+		base.WithoutTag("price").WithTag("price"),
+	} {
+		ub := s.Update("products", p)
+		query, args := ub.Where(ub.Equal("id", 7)).Build()
+		t.Logf("%s %#v", query, args)
+		if query != "UPDATE products WHERE id = ?" || !reflect.DeepEqual(args, []interface{}{7}) {
+			t.Errorf("unexpected update: %s %#v", query, args)
+			continue
+		}
+		a.Equal(len(s.Columns()), 0)
+		a.Equal(len(s.Values(p)), 0)
+		a.Equal(s.SelectFrom("products").String(), "FROM products")
+		a.Equal(s.InsertInto("products", p).String(), "INSERT INTO products VALUES ()")
+
+		query, args = s.WithTag("stock").Update("products", p).Build()
+		a.Equal(query, "UPDATE products SET stock = ?")
+		a.Equal(args, []interface{}{0})
+	}
+	a.Equal(base.Columns(), []string{"price", "stock", "note"})
+}
+
 func TestWithAndWithoutTags(t *testing.T) {
 	type Tags struct {
 		A int `db:"a" fieldtag:"tag1"`
