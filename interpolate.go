@@ -4,6 +4,7 @@
 package sqlbuilder
 
 import (
+	"database/sql"
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
@@ -285,6 +286,11 @@ func encodeValue(buf []byte, arg interface{}, trait FlavorTrait) ([]byte, error)
 	switch v := arg.(type) {
 	case nil:
 		buf = append(buf, "NULL"...)
+
+	case sql.NamedArg:
+		// database/sql ignores the name when converting an argument to a driver
+		// value, so only the wrapped value needs to be encoded.
+		return encodeValue(buf, v.Value, trait)
 
 	case driver.Valuer:
 		// A nil pointer cannot call a Value method with a value receiver.

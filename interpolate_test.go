@@ -1453,3 +1453,62 @@ func TestEndsWithOperatorAbsorbingDash(t *testing.T) {
 	a.Assert(!endsWithOperatorAbsorbingDash([]byte("+*<>=/")))
 	a.Assert(!endsWithOperatorAbsorbingDash([]byte(" ")))
 }
+
+// TestInterpolateNamedArg verifies that sql.NamedArg values are unwrapped before
+// encoding, matching database/sql's behavior where the name is ignored when
+// converting an argument to a driver value.
+func TestInterpolateNamedArg(t *testing.T) {
+	a := assert.New(t)
+	flavors := []struct {
+		flavor Flavor
+		query  string
+		want   string
+	}{
+		{MySQL, "SELECT ?, ?, ?", "SELECT 3, 'alice', NULL"},
+		{PostgreSQL, "SELECT $1, $2, $3", "SELECT 3, E'alice', NULL"},
+		{SQLite, "SELECT ?, ?, ?", "SELECT 3, 'alice', NULL"},
+		{SQLServer, "SELECT @p1, @p2, @p3", "SELECT 3, N'alice', NULL"},
+		{CQL, "SELECT ?, ?, ?", "SELECT 3, 'alice', NULL"},
+		{ClickHouse, "SELECT ?, ?, ?", "SELECT 3, 'alice', NULL"},
+		{Presto, "SELECT ?, ?, ?", "SELECT 3, 'alice', NULL"},
+		{Oracle, "SELECT :1, :2, :3", "SELECT 3, 'alice', NULL"},
+		{Informix, "SELECT ?, ?, ?", "SELECT 3, 'alice', NULL"},
+		{Doris, "SELECT ?, ?, ?", "SELECT 3, 'alice', NULL"},
+	}
+
+	args := []interface{}{sql.Named("", 3), sql.Named("owner", "alice"), sql.Named("missing", nil)}
+
+	for _, tc := range flavors {
+		got, err := tc.flavor.Interpolate(tc.query, args)
+		a.NilError(err)
+		a.Equal(got, tc.want)
+	}
+
+	// Named args respect the same value encoding and token-boundary rules as
+	// plain values, including negative numbers next to operators.
+	got, err := PostgreSQL.Interpolate("SELECT id%$1", []interface{}{sql.Named("", -1)})
+	a.NilError(err)
+	a.Equal(got, "SELECT id% -1")
+
+	got, err = PostgreSQL.Interpolate("SELECT $1::smallint", []interface{}{sql.Named("n", int16(math.MinInt16))})
+	a.NilError(err)
+	a.Equal(got, "SELECT (-32768)::smallint")
+
+	// Pointers to NamedArg are dereferenced like other pointer values.
+	named := sql.Named("", "it's")
+	got, err = MySQL.Interpolate("SELECT ?", []interface{}{&named, (*sql.NamedArg)(nil)})
+	a.NilError(err)
+	a.Equal(got, "SELECT 'it\\'s'")
+
+	// End-to-end: values returned by BuildWithFlavor can be interpolated.
+	b := Build("SELECT $?, $?, $? FROM t WHERE x = $?", 1, sql.Named("", -2), sql.Named("owner", "alice"), sql.Named("", 4))
+	query, values := b.BuildWithFlavor(PostgreSQL)
+	got, err = PostgreSQL.Interpolate(query, values)
+	a.NilError(err)
+	a.Equal(got, "SELECT 1, -2, @owner FROM t WHERE x = 4")
+
+	query, values = b.BuildWithFlavor(MySQL)
+	got, err = MySQL.Interpolate(query, values)
+	a.NilError(err)
+	a.Equal(got, "SELECT 1, -2, @owner FROM t WHERE x = 4")
+}
