@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
 	"strconv"
 	"strings"
@@ -1329,4 +1330,126 @@ func TestInterpolateJSONRawMessage(t *testing.T) {
 		a.NilError(err)
 		a.Equal(actual, "INSERT INTO docs (a, b, c, d) VALUES ("+expected+", "+expected+", NULL, NULL)")
 	}
+}
+
+// TestInterpolateNegativeValueTokenBoundary verifies that a negative value is
+// never absorbed into a preceding operator or comment marker, nor into a
+// following "::" cast. The protection applies uniformly to all flavors,
+// placeholder styles and custom flavors.
+func TestInterpolateNegativeValueTokenBoundary(t *testing.T) {
+	a := assert.New(t)
+	flavors := []struct {
+		flavor Flavor
+		first  string
+		second string
+	}{
+		{MySQL, "?", "?"},
+		{PostgreSQL, "$1", "$2"},
+		{SQLite, "?", "?"},
+		{SQLServer, "@p1", "@p2"},
+		{CQL, "?", "?"},
+		{ClickHouse, "?", "?"},
+		{Presto, "?", "?"},
+		{Oracle, ":1", ":2"},
+		{Informix, "?", "?"},
+		{Doris, "?", "?"},
+	}
+
+	// Any operator ending in "-" or containing a character that lets it end
+	// with "-" must not absorb the "-" of a negative value.
+	absorbing := []string{"-", "%", "&", "|", "#", "~", "!", "@", "^", "`", "%-", "@>", "!=", "->-"}
+	// Operators that cannot end with "-", plus token boundaries, stay intact.
+	nonAbsorbing := []string{"+", "*", "/", "<", ">", "=", ">=", "->", "(", " "}
+
+	negativeArgs := []interface{}{-1, int16(math.MinInt16), -1.5, negativeValuer(-1)}
+
+	for _, tc := range flavors {
+		strLit, err := tc.flavor.Interpolate("SELECT "+strings.Replace(tc.second, "2", "1", 1), []interface{}{"me"})
+		a.NilError(err)
+		strLit = strings.TrimPrefix(strLit, "SELECT ")
+
+		for _, op := range absorbing {
+			// "#" starts a line comment and "`" quotes an identifier in some
+			// flavors, so the placeholder would never be tokenized there.
+			if op == "#" && tc.flavor.Trait().config.Interpolate.HashComment ||
+				op == "`" && tc.flavor.Trait().config.Interpolate.BacktickIdent {
+				continue
+			}
+
+			query := "SELECT " + op + tc.first + " AND owner = " + tc.second
+
+			for _, arg := range negativeArgs {
+				got, err := tc.flavor.Interpolate(query, []interface{}{arg, "me"})
+				a.NilError(err)
+				if !strings.Contains(got, op+" -") || !strings.Contains(got, " AND owner = ") || strings.Contains(got, op+"--") {
+					t.Fatalf("flavor %v op %q arg %#v: unsafe interpolation %q", tc.flavor, op, arg, got)
+				}
+			}
+
+			// Non-negative values and quoted strings are unaffected.
+			got, err := tc.flavor.Interpolate(query, []interface{}{1, "me"})
+			a.NilError(err)
+			a.Equal(got, "SELECT "+op+"1 AND owner = "+strLit)
+
+			got, err = tc.flavor.Interpolate(query, []interface{}{"-1", "me"})
+			a.NilError(err)
+			a.Assert(strings.Contains(got, " AND owner = "+strLit))
+		}
+
+		for _, op := range nonAbsorbing {
+			got, err := tc.flavor.Interpolate("SELECT "+op+tc.first+" AND owner = "+tc.second, []interface{}{-1, "me"})
+			a.NilError(err)
+			a.Equal(got, "SELECT "+op+"-1 AND owner = "+strLit)
+		}
+	}
+
+	// "::" binds tighter than unary minus, so negative values need parentheses.
+	castCases := []struct {
+		query string
+		arg   interface{}
+		want  string
+	}{
+		{"SELECT $1::smallint", int16(math.MinInt16), "SELECT (-32768)::smallint"},
+		{"SELECT $1::bigint", int64(math.MinInt64), "SELECT (-9223372036854775808)::bigint"},
+		{"SELECT $1::text", -1.5, "SELECT (-1.5)::text"},
+		{"SELECT $1::text", negativeValuer(-1), "SELECT (-1)::text"},
+		{"SELECT $1 \n\t::text", -1, "SELECT (-1) \n\t::text"},
+		{"SELECT 5-$1::int", -1, "SELECT 5-(-1)::int"},
+		{"SELECT id%$1::int", -1, "SELECT id%(-1)::int"},
+		{"SELECT $1::float8", math.Copysign(0, -1), "SELECT -0::float8"}, // "(-0)" would lose the sign
+		{"SELECT $1::int", 1, "SELECT 1::int"},
+		{"SELECT $1::text", "-1", "SELECT E'-1'::text"},
+	}
+
+	for _, cc := range castCases {
+		got, err := PostgreSQL.Interpolate(cc.query, []interface{}{cc.arg})
+		a.NilError(err)
+		a.Equal(got, cc.want)
+	}
+
+	// The protection must not depend on FlavorConfig.Float being PostgresFloat.
+	custom := PostgreSQL.Derive(func(c *FlavorConfig) {
+		c.Float = StandardFloat
+	})
+
+	got, err := custom.Interpolate("SELECT id%$1::smallint", []interface{}{int16(math.MinInt16)})
+	a.NilError(err)
+	a.Equal(got, "SELECT id%(-32768)::smallint")
+
+	got, err = custom.Interpolate("SELECT id%$1", []interface{}{-1})
+	a.NilError(err)
+	a.Equal(got, "SELECT id% -1")
+}
+
+func TestEndsWithOperatorAbsorbingDash(t *testing.T) {
+	a := assert.New(t)
+	a.Assert(endsWithOperatorAbsorbingDash([]byte("-")))
+	a.Assert(endsWithOperatorAbsorbingDash([]byte("5-")))
+	a.Assert(endsWithOperatorAbsorbingDash([]byte("%")))
+	a.Assert(endsWithOperatorAbsorbingDash([]byte("@>")))
+	a.Assert(endsWithOperatorAbsorbingDash([]byte("!=-")))
+	a.Assert(!endsWithOperatorAbsorbingDash([]byte(">=")))
+	a.Assert(!endsWithOperatorAbsorbingDash([]byte("->")))
+	a.Assert(!endsWithOperatorAbsorbingDash([]byte("+*<>=/")))
+	a.Assert(!endsWithOperatorAbsorbingDash([]byte(" ")))
 }
