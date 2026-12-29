@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"reflect"
 	"strconv"
+	"strings"
 	"time"
 	"unsafe"
 
@@ -225,14 +226,26 @@ func interpolateSQL(query string, args []interface{}, flavor Flavor, d *lexer.Di
 			return "", err
 		}
 
-		// A negative value right after "-" forms "--", which most databases
-		// treat as the start of a line comment and would swallow the rest of
-		// the line. Insert a space between the two dashes so the encoded value
-		// remains a value for every flavor.
-		if start > 0 && buf[start-1] == '-' && len(buf) > start && buf[start] == '-' {
-			buf = append(buf, 0)
-			copy(buf[start+1:], buf[start:])
-			buf[start] = ' '
+		// A leading "-" in an encoded value must not be absorbed into a
+		// preceding operator or comment marker. "5-?" with -1 forms "--", a
+		// line comment in most databases (GHSA-2764-hvvv-v58f); in PostgreSQL,
+		// "id%?" with -1 forms the single operator "%-". Whitespace separates
+		// tokens in every SQL dialect, so insert a space whenever the preceding
+		// operator can absorb a "-".
+		negative := len(buf) > start && buf[start] == '-'
+		if negative {
+			// In PostgreSQL, "::" binds tighter than unary minus, so
+			// "-32768::smallint" means "-(32768::smallint)" and overflows.
+			// Parenthesize the value, except "-0" which would lose its sign.
+			if strings.HasPrefix(strings.TrimLeft(query[tok.End:], " \t\r\n\f\v"), "::") && string(buf[start:]) != "-0" {
+				buf = append(buf, 0, ')')
+				copy(buf[start+1:], buf[start:len(buf)-2])
+				buf[start] = '('
+			} else if start > 0 && endsWithOperatorAbsorbingDash(buf[:start]) {
+				buf = append(buf, 0)
+				copy(buf[start+1:], buf[start:])
+				buf[start] = ' '
+			}
 		}
 
 		last = tok.End
@@ -240,6 +253,32 @@ func interpolateSQL(query string, args []interface{}, flavor Flavor, d *lexer.Di
 
 	buf = append(buf, query[last:]...)
 	return *(*string)(unsafe.Pointer(&buf)), nil
+}
+
+// endsWithOperatorAbsorbingDash reports whether buf ends with "-" (which would
+// form a "--" comment or an operator ending in "-") or an operator that would
+// absorb a following "-" (such as "%-" in PostgreSQL). The check is applied
+// uniformly to all flavors: whitespace is always a safe token separator, so an
+// extra space is harmless in dialects that do not define such operators.
+func endsWithOperatorAbsorbingDash(buf []byte) bool {
+	if buf[len(buf)-1] == '-' {
+		return true
+	}
+
+	for i := len(buf) - 1; i >= 0; i-- {
+		switch buf[i] {
+		case '~', '!', '@', '#', '%', '^', '&', '|', '`', '?':
+			// PostgreSQL allows an operator to end with "-" if it contains
+			// one of these characters, e.g. "%-", "@>-", "!=-".
+			return true
+		case '+', '-', '*', '/', '<', '>', '=':
+			// The operator may continue to the left.
+		default:
+			return false
+		}
+	}
+
+	return false
 }
 
 func encodeValue(buf []byte, arg interface{}, trait FlavorTrait) ([]byte, error) {
