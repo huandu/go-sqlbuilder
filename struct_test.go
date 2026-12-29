@@ -1435,3 +1435,35 @@ func ExampleFieldMapperFunc() {
 	// SELECT orders.id, orders.user_id, orders.product_name, orders.status, orders.user_addr_line1, orders.user_addr_line2, orders.created_at FROM orders LIMIT ?
 	// true
 }
+
+type unexportedEmbeddedState struct{ dirty bool }
+type unexportedEmbeddedName string
+
+func TestStructSkipUnexportedEmbeddedFields(t *testing.T) {
+	a := assert.New(t)
+
+	type User struct {
+		unexportedEmbeddedState
+		unexportedEmbeddedName
+		ID int `db:"id"`
+	}
+
+	s := NewStruct(new(User))
+	user := &User{
+		unexportedEmbeddedState: unexportedEmbeddedState{dirty: true},
+		unexportedEmbeddedName:  "name",
+		ID:                      1,
+	}
+
+	a.Equal(s.SelectFrom("user").String(), "SELECT user.id FROM user")
+	a.Equal(s.Columns(), []string{"id"})
+	a.Equal(s.Values(user), []interface{}{1})
+
+	sql, args := s.InsertInto("user", user).Build()
+	a.Equal(sql, "INSERT INTO user (id) VALUES (?)")
+	a.Equal(args, []interface{}{1})
+
+	sql, args = s.Update("user", user).Build()
+	a.Equal(sql, "UPDATE user SET id = ?")
+	a.Equal(args, []interface{}{1})
+}
