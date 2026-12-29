@@ -127,7 +127,7 @@ func (ib *InsertBuilder) Values(value ...interface{}) *InsertBuilder {
 // Returning sets returning columns.
 // For DBMS that doesn't support RETURNING, e.g. MySQL, it will be ignored.
 func (ib *InsertBuilder) Returning(col ...string) *InsertBuilder {
-	ib.returning = col
+	ib.returning = append([]string(nil), col...)
 	ib.marker = insertMarkerAfterReturning
 	return ib
 }
