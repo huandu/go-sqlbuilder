@@ -290,3 +290,24 @@ func TestArgsCompileWithInitialNamedArgs(t *testing.T) {
 		a.Equal(initial, []interface{}{sql.Named("owner", "alice")})
 	})
 }
+
+func TestArgsEmptySQLNamedArg(t *testing.T) {
+	first, second := sql.Named("", 10), sql.Named("", 20)
+	owner := sql.Named("owner", "alice")
+
+	t.Run("only non-empty names are deduplicated", func(t *testing.T) {
+		a := assert.New(t)
+		b := Build("SELECT $?, $?, $?, $?", first, owner, second, owner)
+		query, values := b.BuildWithFlavor(MySQL)
+		a.Equal(query, "SELECT ?, @owner, ?, @owner")
+		a.Equal(values, []interface{}{first, second, owner})
+	})
+
+	t.Run("initial and nested positional arguments", func(t *testing.T) {
+		a := assert.New(t)
+		b := Build("SELECT $?, $?", Build("$?", second), 30)
+		query, values := b.BuildWithFlavor(PostgreSQL, first, owner)
+		a.Equal(query, "SELECT $2, $3")
+		a.Equal(values, []interface{}{first, second, 30, owner})
+	})
+}
