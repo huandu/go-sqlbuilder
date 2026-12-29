@@ -79,6 +79,7 @@ func (cteb *CTEBuilder) With(queries ...*CTEQueryBuilder) *CTEBuilder {
 }
 
 // WithRecursive sets the CTE name and columns and turns on the RECURSIVE keyword.
+// The keyword is omitted for flavors that don't have it, e.g. SQLServer, Oracle and Informix.
 func (cteb *CTEBuilder) WithRecursive(queries ...*CTEQueryBuilder) *CTEBuilder {
 	cteb.With(queries...).recursive = true
 	return cteb
@@ -115,12 +116,16 @@ func (cteb *CTEBuilder) Build() (sql string, args []interface{}) {
 
 // BuildWithFlavor builds a CTE with the specified flavor and initial arguments.
 func (cteb *CTEBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{}) (sql string, args []interface{}) {
+	if flavor == invalidFlavor {
+		flavor = DefaultFlavor
+	}
+
 	buf := newStringBuilder()
 	cteb.injection.WriteTo(buf, cteMarkerInit)
 
 	if len(cteb.queryBuilderVars) > 0 {
 		buf.WriteLeadingString("WITH ")
-		if cteb.recursive {
+		if cteb.recursive && !flavor.Trait().OmitRecursive() {
 			buf.WriteString("RECURSIVE ")
 		}
 		buf.WriteStrings(cteb.queryBuilderVars, ", ")

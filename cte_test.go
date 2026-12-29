@@ -144,6 +144,33 @@ func TestCTEBuilder(t *testing.T) {
 	a.Equal(sql, "/* table init */ t (a, b) /* after table */ AS (SELECT a, b FROM t) /* after table as */")
 }
 
+func TestRecursiveCTEForFlavors(t *testing.T) {
+	a := assert.New(t)
+	sb := WithRecursive(
+		CTEQuery("t", "id").As(UnionAll(
+			Select("id").From("a"),
+			Select("a.id").From("a").Join("t", "a.parent_id = t.id"),
+		)),
+	).Select("id").From("t")
+
+	const body = "t (id) AS ((SELECT id FROM a) UNION ALL (SELECT a.id FROM a JOIN t ON a.parent_id = t.id)) SELECT id FROM t"
+
+	// SQL Server, Oracle and Informix have no RECURSIVE keyword and reject it.
+	for _, flavor := range []Flavor{SQLServer, Oracle, Informix} {
+		sql, _ := sb.BuildWithFlavor(flavor)
+		a.Equal(sql, "WITH "+body)
+	}
+
+	for _, flavor := range []Flavor{MySQL, PostgreSQL, ClickHouse, Presto} {
+		sql, _ := sb.BuildWithFlavor(flavor)
+		a.Equal(sql, "WITH RECURSIVE "+body)
+	}
+
+	// An unset flavor still falls back to DefaultFlavor.
+	sql, _ := WithRecursive(CTEQuery("t").As(Select("1"))).BuildWithFlavor(invalidFlavor)
+	a.Equal(sql, "WITH RECURSIVE t AS (SELECT 1)")
+}
+
 func TestRecursiveCTEBuilder(t *testing.T) {
 	a := assert.New(t)
 	cteb := newCTEBuilder()

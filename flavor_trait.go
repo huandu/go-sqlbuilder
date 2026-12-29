@@ -194,6 +194,10 @@ type FlavorConfig struct {
 	// OmitColumnQualifier suppresses the "table." prefix on selected columns.
 	OmitColumnQualifier bool
 
+	// OmitRecursive writes a recursive CTE with a plain "WITH", for flavors that
+	// have no RECURSIVE keyword (SQL Server, Oracle and Informix).
+	OmitRecursive bool
+
 	// CTETablesAfterUpdate writes CTE table names after UPDATE instead of
 	// after FROM, as required by MySQL.
 	CTETablesAfterUpdate bool
@@ -461,6 +465,12 @@ func (t FlavorTrait) NeedsNestedSelectForOrderBy() bool {
 // table alias.
 func (t FlavorTrait) QualifyColumns() bool {
 	return !t.config.OmitColumnQualifier
+}
+
+// OmitRecursive reports whether a recursive CTE is written without the RECURSIVE
+// keyword.
+func (t FlavorTrait) OmitRecursive() bool {
+	return t.config.OmitRecursive
 }
 
 // CTETablesAfterUpdate reports whether CTE table names are written after the
@@ -914,6 +924,7 @@ var flavorConfigs = []*FlavorConfig{
 	SQLServer: {
 		Name:                     "SQLServer",
 		PaginationDefaultOrderBy: true,
+		OmitRecursive:            true,
 		SupportsUpdateFrom:       true,
 		Returning:                OutputClause,
 		Interpolate: InterpolateConfig{
@@ -991,6 +1002,7 @@ var flavorConfigs = []*FlavorConfig{
 		DistinctFrom:                  CaseDistinctFrom,
 		UnionNestedSelect:             true,
 		UnionNestedSelectWithoutLimit: true,
+		OmitRecursive:                 true,
 		MultiRowInsertAll:             true,
 		Interpolate: InterpolateConfig{
 			Placeholder:    InterpolateColonNumber,
@@ -1008,6 +1020,7 @@ var flavorConfigs = []*FlavorConfig{
 		Pagination:        SkipFirstPagination,
 		DistinctFrom:      CaseDistinctFrom,
 		UnionNestedSelect: true,
+		OmitRecursive:     true,
 		Interpolate: InterpolateConfig{
 			Placeholder:  InterpolateQuestionMark,
 			BraceComment: true,
