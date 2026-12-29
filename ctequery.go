@@ -79,7 +79,7 @@ type CTETableBuilder = CTEQueryBuilder
 // Table sets the table name and columns in a CTE table.
 func (ctetb *CTEQueryBuilder) Table(name string, cols ...string) *CTEQueryBuilder {
 	ctetb.name = name
-	ctetb.cols = cols
+	ctetb.cols = append([]string(nil), cols...)
 	ctetb.marker = cteQueryMarkerAfterTable
 	return ctetb
 }

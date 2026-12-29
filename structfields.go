@@ -113,6 +113,11 @@ func (sfs *structFields) parse(t reflect.Type, mapper FieldMapperFunc, prefix st
 				anonymous = append(anonymous, field)
 				continue
 			}
+
+			// The value of an unexported embedded field cannot be read by reflection.
+			if field.PkgPath != "" {
+				continue
+			}
 		}
 
 		fieldOpts := parseStructFieldOptions(field)
