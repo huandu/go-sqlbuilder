@@ -324,7 +324,7 @@ func (s *Struct) selectFromWithTags(table string, with, without []string) (sb *S
 			buf.WriteString(tableAlias)
 			buf.WriteRune('.')
 		}
-		buf.WriteString(sf.NameForSelect(s.Flavor))
+		buf.WriteString(Escape(sf.NameForSelect(s.Flavor)))
 
 		cols = append(cols, buf.String())
 		buf.Reset()

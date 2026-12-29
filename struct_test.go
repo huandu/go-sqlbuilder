@@ -1435,3 +1435,28 @@ func ExampleFieldMapperFunc() {
 	// SELECT orders.id, orders.user_id, orders.product_name, orders.status, orders.user_addr_line1, orders.user_addr_line2, orders.created_at FROM orders LIMIT ?
 	// true
 }
+
+func TestStructEscapeDollarInColumns(t *testing.T) {
+	a := assert.New(t)
+
+	type Invoice struct {
+		ID    int `db:"id"`
+		Total int `db:"total$1"`
+		Net   int `db:"net$$usd"`
+		Tax   int `db:"tax$0" fieldopt:"withquote"`
+		Paid  int `db:"paid" fieldas:"paid$0"`
+	}
+
+	s := NewStruct(new(Invoice)).For(PostgreSQL)
+	invoice := &Invoice{ID: 1, Total: 2, Net: 3, Tax: 4, Paid: 5}
+
+	sb := s.SelectFrom("invoice")
+	sb.Where(sb.Equal("id", 1))
+	sql, args := sb.Build()
+	a.Equal(sql, `SELECT invoice.id, invoice.total$1, invoice.net$$usd, invoice."tax$0", invoice.paid AS paid$0 FROM invoice WHERE id = $1`)
+	a.Equal(args, []interface{}{1})
+
+	sql, args = s.InsertInto("invoice", invoice).Build()
+	a.Equal(sql, `INSERT INTO invoice (id, total$1, net$$usd, "tax$0", paid) VALUES ($1, $2, $3, $4, $5)`)
+	a.Equal(args, []interface{}{1, 2, 3, 4, 5})
+}
