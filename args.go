@@ -55,6 +55,11 @@ func (args *Args) add(arg interface{}) int {
 
 	switch a := arg.(type) {
 	case sql.NamedArg:
+		// database/sql binds an empty name by position, so each value is distinct.
+		if a.Name == "" {
+			break
+		}
+
 		if args.sqlNamedArgs == nil {
 			args.sqlNamedArgs = map[string]int{}
 		}
@@ -288,12 +293,9 @@ func parseNamedArgs(initialValue []interface{}) (values []interface{}, namedValu
 	i := size
 
 	for ; i > 0; i-- {
-		switch initialValue[i-1].(type) {
-		case sql.NamedArg:
-			continue
+		if arg, ok := initialValue[i-1].(sql.NamedArg); !ok || arg.Name == "" {
+			break
 		}
-
-		break
 	}
 
 	if i == size {
@@ -332,6 +334,11 @@ func (ctx *argsCompileContext) WriteValue(arg interface{}) {
 		ctx.NamedArgs = append(ctx.NamedArgs, namedArgs...)
 
 	case sql.NamedArg:
+		if a.Name == "" {
+			ctx.writePositionalArg(arg)
+			return
+		}
+
 		ctx.WriteRune('@')
 		ctx.WriteString(a.Name)
 		ctx.NamedArgs = append(ctx.NamedArgs, a)
@@ -361,9 +368,13 @@ func (ctx *argsCompileContext) WriteValue(arg interface{}) {
 		a.Builder(ctx)
 
 	default:
-		ctx.Flavor.Trait().writePlaceholder(ctx, len(ctx.Values)+1)
-		ctx.Values = append(ctx.Values, arg)
+		ctx.writePositionalArg(arg)
 	}
+}
+
+func (ctx *argsCompileContext) writePositionalArg(arg interface{}) {
+	ctx.Flavor.Trait().writePlaceholder(ctx, len(ctx.Values)+1)
+	ctx.Values = append(ctx.Values, arg)
 }
 
 func (ctx *argsCompileContext) WriteValues(values []interface{}, sep string) {
