@@ -174,6 +174,11 @@ func (ub *UpdateBuilder) AddWhereClause(whereClause *WhereClause) *UpdateBuilder
 	}
 
 	ub.WhereClause.AddWhereClause(whereClause)
+
+	if whereClause != nil && len(whereClause.clauses) > 0 {
+		ub.marker = updateMarkerAfterWhere
+	}
+
 	return ub
 }
 
