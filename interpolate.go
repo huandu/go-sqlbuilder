@@ -336,7 +336,7 @@ func encodeValue(buf []byte, arg interface{}, trait FlavorTrait) ([]byte, error)
 		}
 
 		// Check for fmt.Stringer after nil pointer check
-		if stringer, ok := arg.(fmt.Stringer); ok {
+		if stringer, ok := arg.(fmt.Stringer); ok && trait.stringerAsText(primative.Type()) {
 			buf = trait.WriteString(buf, stringer.String())
 			return buf, nil
 		}

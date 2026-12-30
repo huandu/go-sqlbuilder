@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"net"
 	"strconv"
 	"strings"
 	"sync"
@@ -63,7 +64,7 @@ func TestFlavorInterpolate(t *testing.T) {
 		},
 		{
 			MySQL,
-			"SELECT '\\'?', \"\\\"?\", `\\`?`, \\?", []interface{}{MySQL},
+			"SELECT '\\'?', \"\\\"?\", `\\`?`, \\?", []interface{}{MySQL.String()},
 			"SELECT '\\'?', \"\\\"?\", `\\`?`, \\'MySQL'", nil,
 		},
 		{
@@ -109,7 +110,7 @@ func TestFlavorInterpolate(t *testing.T) {
 		},
 		{
 			PostgreSQL,
-			"SELECT E'\\'$1', '''$1', \"\"\"$1\", '\\', `$1`, \\$1a, $$1$$, $a $b$ $a $ $1$b$1$1 $a$ $", []interface{}{MySQL},
+			"SELECT E'\\'$1', '''$1', \"\"\"$1\", '\\', `$1`, \\$1a, $$1$$, $a $b$ $a $ $1$b$1$1 $a$ $", []interface{}{MySQL.String()},
 			"SELECT E'\\'$1', '''$1', \"\"\"$1\", '\\', `E'MySQL'`, \\E'MySQL'a, $$1$$, $a $b$ $a $ $1$b$1E'MySQL' $a$ $", nil,
 		},
 		{
@@ -150,7 +151,7 @@ func TestFlavorInterpolate(t *testing.T) {
 		},
 		{
 			SQLite,
-			"SELECT '''?', \"\"\"?\", `?`, '\\', \\?", []interface{}{SQLite},
+			"SELECT '''?', \"\"\"?\", `?`, '\\', \\?", []interface{}{SQLite.String()},
 			"SELECT '''?', \"\"\"?\", `?`, '\\', \\'SQLite'", nil,
 		},
 
@@ -171,7 +172,7 @@ func TestFlavorInterpolate(t *testing.T) {
 		},
 		{
 			SQLServer,
-			"SELECT '''@p1', \"\"\"@p1\", '\\', \\@p1, @abc", []interface{}{SQLServer},
+			"SELECT '''@p1', \"\"\"@p1\", '\\', \\@p1, @abc", []interface{}{SQLServer.String()},
 			"SELECT '''@p1', \"\"\"@p1\", '\\', \\N'SQLServer', @abc", nil,
 		},
 		{
@@ -196,7 +197,7 @@ func TestFlavorInterpolate(t *testing.T) {
 		},
 		{
 			CQL,
-			"SELECT '''?', \"\"\"?\", \"?\", '\\', \\?", []interface{}{CQL},
+			"SELECT '''?', \"\"\"?\", \"?\", '\\', \\?", []interface{}{CQL.String()},
 			"SELECT '''?', \"\"\"?\", \"?\", '\\', \\'CQL'", nil,
 		},
 		{
@@ -271,7 +272,7 @@ func TestFlavorInterpolate(t *testing.T) {
 		},
 		{
 			Presto,
-			"SELECT '''?', \"\"\"?\", \"?\", '\\', \\?", []interface{}{MySQL},
+			"SELECT '''?', \"\"\"?\", \"?\", '\\', \\?", []interface{}{MySQL.String()},
 			"SELECT '''?', \"\"\"?\", \"?\", '\\', \\'MySQL'", nil,
 		},
 		{
@@ -317,7 +318,7 @@ func TestFlavorInterpolate(t *testing.T) {
 		},
 		{
 			Oracle,
-			"SELECT ''':1', \"\"\":1\", '\\', `:1`, \\:1a, ::1::, :a :b: :a : :1:b:1:1 :a: :", []interface{}{Oracle},
+			"SELECT ''':1', \"\"\":1\", '\\', `:1`, \\:1a, ::1::, :a :b: :a : :1:b:1:1 :a: :", []interface{}{Oracle.String()},
 			"SELECT ''':1', \"\"\":1\", '\\', `'Oracle'`, \\'Oracle'a, ::1::, :a :b: :a : :1:b:1'Oracle' :a: :", nil,
 		},
 		{
@@ -358,7 +359,7 @@ func TestFlavorInterpolate(t *testing.T) {
 		},
 		{
 			Informix,
-			"SELECT '''?', \"\"\"?\", \"?\", '\\', \\?", []interface{}{Informix},
+			"SELECT '''?', \"\"\"?\", \"?\", '\\', \\?", []interface{}{Informix.String()},
 			"SELECT '''?', \"\"\"?\", \"?\", '\\', \\'Informix'", nil,
 		},
 		{
@@ -917,6 +918,55 @@ func TestInterpolateZeroTime(t *testing.T) {
 			a.Equal(got, c.want)
 		}
 	}
+}
+
+type (
+	stringerBool   bool
+	stringerInt    int8
+	stringerUint   uint64
+	stringerFloat  float64
+	stringerString string
+	stringerPtr    int
+)
+
+func (stringerBool) String() string   { return "text" }
+func (stringerInt) String() string    { return "text" }
+func (stringerUint) String() string   { return "text" }
+func (stringerFloat) String() string  { return "text" }
+func (stringerString) String() string { return "text" }
+func (*stringerPtr) String() string   { return "text" }
+
+func TestInterpolateStringer(t *testing.T) {
+	a := assert.New(t)
+	yes, i, u, f, s, p := stringerBool(true), stringerInt(-2), stringerUint(math.MaxUint64), stringerFloat(1.5), stringerString("it's"), stringerPtr(3)
+	month := time.December
+	args := []interface{}{time.December, &month, yes, &yes, i, &i, u, &u, f, &f, s, &s, p, &p, 3 * time.Second, net.IPv4(10, 0, 0, 1), big.NewInt(42), (*stringerInt)(nil)}
+	query := "SELECT " + strings.Repeat("?, ", len(args)-1) + "?"
+	values := "SELECT 12, 12, TRUE, TRUE, -2, -2, 18446744073709551615, 18446744073709551615, 1.5, 1.5, 'it''s', 'it''s', 3, 3, '3s', '10.0.0.1', '42', NULL"
+	texts := "SELECT 'December', 'December', 'text', 'text', 'text', 'text', 'text', 'text', 'text', 'text', 'text', 'text', 3, 'text', '3s', '10.0.0.1', '42', NULL"
+	optIn := Presto.Derive(func(c *FlavorConfig) { c.Stringer = StringerText })
+	optOut := ClickHouse.Derive(func(c *FlavorConfig) { c.Stringer = StringerValue })
+	cases := []struct {
+		flavor Flavor
+		want   string
+	}{
+		{SQLite, values},
+		{Presto, values},
+		{optIn, texts},
+		{ClickHouse, texts},
+		{optOut, strings.ReplaceAll(values, "''", "\\'")},
+		{MySQL, strings.ReplaceAll(values, "''", "\\'")},
+	}
+
+	for _, c := range cases {
+		got, err := c.flavor.Interpolate(query, args)
+		a.NilError(err)
+		a.Equal(got, c.want)
+	}
+
+	got, err := PostgreSQL.Interpolate("SELECT $1, $2", []interface{}{time.December, 3 * time.Second})
+	a.NilError(err)
+	a.Equal(got, "SELECT 12, E'3s'")
 }
 
 func TestInterpolateSkipsComments(t *testing.T) {
