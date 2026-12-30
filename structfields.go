@@ -291,7 +291,7 @@ func implementsScannerOrValuer(t reflect.Type) bool {
 }
 
 func (sfs *structFields) FilterTags(with, without []string) *structTaggedFields {
-	if len(with) == 0 && len(without) == 0 {
+	if with == nil && len(without) == 0 {
 		return sfs.noTag
 	}
 
@@ -317,7 +317,7 @@ func (sfs *structFields) FilterTags(with, without []string) *structTaggedFields 
 		}
 	}
 
-	if len(with) == 0 {
+	if with == nil {
 		for _, field := range sfs.noTag.ForRead {
 			k := field.Key()
 

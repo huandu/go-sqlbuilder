@@ -140,6 +140,9 @@ func (s *Struct) mergeWithTags(with []string) {
 			if !hasTag(withTags, tag) {
 				if !hasTag(withoutTags, tag) {
 					newTags = append(newTags, i)
+				} else if s.withTags == nil {
+					// An empty inclusion list selects no fields. Only nil is unrestricted.
+					s.withTags = []string{}
 				}
 			}
 		}
@@ -225,7 +228,7 @@ func (s *Struct) mergeWithoutTags(without []string) {
 		}
 	}
 
-	if len(kept) > 0 {
+	if withTags != nil {
 		filteredTags := make([]string, 0, len(kept))
 
 		for _, i := range kept {
@@ -233,8 +236,6 @@ func (s *Struct) mergeWithoutTags(without []string) {
 		}
 
 		withTags = filteredTags
-	} else {
-		withTags = nil
 	}
 
 	// Update with and without tags.
