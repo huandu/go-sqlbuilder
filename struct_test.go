@@ -606,18 +606,16 @@ func TestStructFullyExcludedTags(t *testing.T) {
 	base := NewStruct(p)
 	a := assert.New(t)
 
-	for _, s := range []*Struct{
+	for i, s := range []*Struct{
 		base.WithTag("missing").WithoutTag("price"),
 		base.WithTag("price").WithoutTag("price"),
 		base.WithoutTag("price").WithTag("price"),
 	} {
+		a.Use(&i, &s)
 		ub := s.Update("products", p)
 		query, args := ub.Where(ub.Equal("id", 7)).Build()
-		t.Logf("%s %#v", query, args)
-		if query != "UPDATE products WHERE id = ?" || !reflect.DeepEqual(args, []interface{}{7}) {
-			t.Errorf("unexpected update: %s %#v", query, args)
-			continue
-		}
+		a.Equal(query, "UPDATE products WHERE id = ?")
+		a.Equal(args, []interface{}{7})
 		a.Equal(len(s.Columns()), 0)
 		a.Equal(len(s.Values(p)), 0)
 		a.Equal(s.SelectFrom("products").String(), "FROM products")
