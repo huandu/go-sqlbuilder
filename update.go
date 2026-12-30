@@ -283,7 +283,7 @@ func (ub *UpdateBuilder) Limit(limit int) *UpdateBuilder {
 // Returning sets returning columns.
 // For DBMS that doesn't support RETURNING, e.g. MySQL, it will be ignored.
 func (ub *UpdateBuilder) Returning(col ...string) *UpdateBuilder {
-	ub.returning = append([]string(nil), col...)
+	ub.returning = EscapeAll(col...)
 	ub.marker = updateMarkerAfterReturning
 	return ub
 }

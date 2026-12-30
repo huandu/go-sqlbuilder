@@ -232,7 +232,7 @@ func (db *DeleteBuilder) Limit(limit int) *DeleteBuilder {
 // Returning sets returning columns.
 // For DBMS that doesn't support RETURNING, e.g. MySQL, it will be ignored.
 func (db *DeleteBuilder) Returning(col ...string) *DeleteBuilder {
-	db.returning = append([]string(nil), col...)
+	db.returning = EscapeAll(col...)
 	db.marker = deleteMarkerAfterReturning
 	return db
 }
