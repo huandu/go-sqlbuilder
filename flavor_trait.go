@@ -139,6 +139,17 @@ const (
 	DorisFloat
 )
 
+// ZeroTimeStyle selects how the zero time.Time is rendered by a flavor.
+type ZeroTimeStyle int
+
+const (
+	// ZeroTimeZeroDate renders MySQL's zero date '0000-00-00'.
+	ZeroTimeZeroDate ZeroTimeStyle = iota
+	// ZeroTimeYearOne renders 0001-01-01 00:00:00 UTC in the flavor's time
+	// format, for servers that reject year 0.
+	ZeroTimeYearOne
+)
+
 // FlavorConfig describes the deviations of a flavor from standard SQL. Every
 // zero value means standard SQL behavior, so a config that only sets Name is a
 // usable ANSI/ISO flavored flavor. Vendor-specific capabilities are opt-in.
@@ -227,6 +238,9 @@ type FlavorConfig struct {
 	TimePrefix      string
 	TimeSuffix      string
 	TimeMillisecond bool
+	// ZeroTime selects the rendering of the zero time.Time. The default is
+	// ZeroTimeZeroDate.
+	ZeroTime ZeroTimeStyle
 
 	// BoolAsNumber renders booleans as 1/0 instead of the standard TRUE/FALSE.
 	BoolAsNumber bool
@@ -520,7 +534,12 @@ func (t FlavorTrait) DistinctFromStyle() DistinctFromStyle {
 // WriteTime appends the SQL literal for v.
 func (t FlavorTrait) WriteTime(buf []byte, v time.Time) []byte {
 	if v.IsZero() {
-		return append(buf, "'0000-00-00'"...)
+		if t.config.ZeroTime == ZeroTimeZeroDate {
+			return append(buf, "'0000-00-00'"...)
+		}
+
+		// West of UTC, the zero time falls in year 0, which is out of range too.
+		v = v.UTC()
 	}
 
 	round := 500 * time.Nanosecond
@@ -889,6 +908,7 @@ var flavorConfigs = []*FlavorConfig{
 			EscapeStringPrefix: true,
 		},
 		TimeFormat: "'2006-01-02 15:04:05.999999-07:00'",
+		ZeroTime:   ZeroTimeYearOne,
 		Bytes:      PostgresByteaBytes,
 		String:     PostgresString,
 		Float:      PostgresFloat,
@@ -923,6 +943,7 @@ var flavorConfigs = []*FlavorConfig{
 			BracketIdentDoubleClose: true,
 		},
 		TimeFormat: "'2006-01-02 15:04:05.999999 Z07:00'",
+		ZeroTime:   ZeroTimeYearOne,
 		// T-SQL has no boolean literals. The type of a boolean column is BIT.
 		BoolAsNumber: true,
 		Bytes:        HexNumberBytes,
@@ -999,6 +1020,7 @@ var flavorConfigs = []*FlavorConfig{
 		TimeFormat:   "2006-01-02 15:04:05.999999",
 		TimePrefix:   "to_timestamp('",
 		TimeSuffix:   `', 'YYYY-MM-DD HH24:MI:SS.FF')`,
+		ZeroTime:     ZeroTimeYearOne,
 		BoolAsNumber: true,
 		Bytes:        HexToRawBytes,
 		Float:        OracleFloat,

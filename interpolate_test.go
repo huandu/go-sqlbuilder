@@ -105,7 +105,7 @@ func TestFlavorInterpolate(t *testing.T) {
 		{
 			PostgreSQL,
 			"SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $a", []interface{}{true, false, float32(1.234567), float64(9.87654321), []byte(nil), []byte("I'm bytes"), dt, time.Time{}, nil, 10, 11, 12},
-			"SELECT TRUE, FALSE, 1.234567, 9.87654321, NULL, E'\\\\x49276D206279746573'::bytea, '2019-04-24 12:23:34.123457+08:00', '0000-00-00', NULL, 11, $a", nil,
+			"SELECT TRUE, FALSE, 1.234567, 9.87654321, NULL, E'\\\\x49276D206279746573'::bytea, '2019-04-24 12:23:34.123457+08:00', '0001-01-01 00:00:00+00:00', NULL, 11, $a", nil,
 		},
 		{
 			PostgreSQL,
@@ -167,7 +167,7 @@ func TestFlavorInterpolate(t *testing.T) {
 		{
 			SQLServer,
 			"SELECT @p1, @p2, @p3, @p4, @p5, @p6, @p7, @p8, @p9", []interface{}{true, false, float32(1.234567), float64(9.87654321), []byte(nil), []byte("I'm bytes"), dt, time.Time{}, nil},
-			"SELECT 1, 0, 1.234567, 9.87654321, NULL, 0x49276D206279746573, '2019-04-24 12:23:34.123457 +08:00', '0000-00-00', NULL", nil,
+			"SELECT 1, 0, 1.234567, 9.87654321, NULL, 0x49276D206279746573, '2019-04-24 12:23:34.123457 +08:00', '0001-01-01 00:00:00 Z', NULL", nil,
 		},
 		{
 			SQLServer,
@@ -313,7 +313,7 @@ func TestFlavorInterpolate(t *testing.T) {
 		{
 			Oracle,
 			"SELECT :1, :2, :3, :4, :5, :6, :7, :8, :9, :11, :a", []interface{}{true, false, float32(1.234567), float64(9.87654321), []byte(nil), []byte("I'm bytes"), dt, time.Time{}, nil, 10, 11, 12},
-			"SELECT 1, 0, 1.234567, 9.87654321, NULL, hextoraw('49276D206279746573'), to_timestamp('2019-04-24 12:23:34.123457', 'YYYY-MM-DD HH24:MI:SS.FF'), '0000-00-00', NULL, 11, :a", nil,
+			"SELECT 1, 0, 1.234567, 9.87654321, NULL, hextoraw('49276D206279746573'), to_timestamp('2019-04-24 12:23:34.123457', 'YYYY-MM-DD HH24:MI:SS.FF'), to_timestamp('0001-01-01 00:00:00', 'YYYY-MM-DD HH24:MI:SS.FF'), NULL, 11, :a", nil,
 		},
 		{
 			Oracle,
@@ -882,6 +882,39 @@ func TestInterpolatePostgreSQLTimeZoneOffset(t *testing.T) {
 
 		if got != tc.want {
 			t.Errorf("%s: got %s, want %s", tc.tm, got, tc.want)
+		}
+	}
+}
+
+func TestInterpolateZeroTime(t *testing.T) {
+	a := assert.New(t)
+	// The same instant is in year 0 in New York.
+	west := time.Time{}.In(time.FixedZone("EST", -5*60*60))
+	inherited := PostgreSQL.Derive(func(c *FlavorConfig) { c.Name = "inherited" })
+	optOut := PostgreSQL.Derive(func(c *FlavorConfig) { c.ZeroTime = ZeroTimeZeroDate })
+	optIn := MySQL.Derive(func(c *FlavorConfig) { c.ZeroTime = ZeroTimeYearOne })
+	defaults := DefineFlavor(&FlavorConfig{Name: "ZeroTimeDefaults"})
+	cases := []struct {
+		flavor Flavor
+		sql    string
+		want   string
+	}{
+		{PostgreSQL, "SELECT $1", "SELECT '0001-01-01 00:00:00+00:00'"},
+		{inherited, "SELECT $1", "SELECT '0001-01-01 00:00:00+00:00'"},
+		{optOut, "SELECT $1", "SELECT '0000-00-00'"},
+		{optIn, "SELECT ?", "SELECT '0001-01-01 00:00:00'"},
+		{defaults, "SELECT ?", "SELECT '0000-00-00'"},
+		{SQLServer, "SELECT @p1", "SELECT '0001-01-01 00:00:00 Z'"},
+		{Oracle, "SELECT :1", "SELECT to_timestamp('0001-01-01 00:00:00', 'YYYY-MM-DD HH24:MI:SS.FF')"},
+		{MySQL, "SELECT ?", "SELECT '0000-00-00'"},
+		{Doris, "SELECT ?", "SELECT '0000-00-00'"},
+	}
+
+	for _, c := range cases {
+		for _, v := range []interface{}{time.Time{}, &time.Time{}, west} {
+			got, err := c.flavor.Interpolate(c.sql, []interface{}{v})
+			a.NilError(err)
+			a.Equal(got, c.want)
 		}
 	}
 }
