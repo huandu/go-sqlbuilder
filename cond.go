@@ -499,9 +499,10 @@ func (c *Cond) All(field, op string, values ...interface{}) string {
 
 	values = filterEmptyLists(values)
 
-	// Empty values means "false".
+	// Empty values means "true", as a comparison against every value in an
+	// empty set holds vacuously, like NOT IN with no values.
 	if len(values) == 0 {
-		return "0 = 1"
+		return "0 = 0"
 	}
 
 	return c.Var(condBuilder{
