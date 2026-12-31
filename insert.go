@@ -175,9 +175,9 @@ func (ib *InsertBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{
 			}
 
 			buf.WriteLeadingString("VALUES ")
-			values := make([]string, 0, len(ib.values))
-			values = append(values, fmt.Sprintf("(%v)", strings.Join(v, ", ")))
-			buf.WriteStrings(values, ", ")
+			buf.WriteString("(")
+			buf.WriteString(strings.Join(v, ", "))
+			buf.WriteString(")")
 		}
 
 		buf.WriteString(" SELECT 1 from DUAL")

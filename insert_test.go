@@ -519,3 +519,15 @@ func TestInsertBuilderSQLAfterSelectClone(t *testing.T) {
 	a.Equal("INSERT INTO dst (id) SELECT id FROM src WHERE id > $1 /* after select */ RETURNING id", sql)
 	a.Equal([]interface{}{7}, args)
 }
+
+func BenchmarkOracleInsertAll(b *testing.B) {
+	ib := Oracle.NewInsertBuilder()
+	ib.InsertInto("events").Cols("id", "name", "active")
+	for i := 0; i < 250; i++ {
+		ib.Values(i, "login", true)
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		ib.Build()
+	}
+}
