@@ -387,6 +387,41 @@ func TestInsertBuilderBuildWithDifferentFlavor(t *testing.T) {
 	}
 }
 
+func TestInsertIgnoreBuildWithFlavor(t *testing.T) {
+	for _, tc := range []struct {
+		stored, build Flavor
+		want          string
+	}{
+		{MySQL, PostgreSQL, "INSERT INTO dst (id) VALUES ($1) ON CONFLICT DO NOTHING RETURNING id"},
+		{MySQL, SQLite, "INSERT OR IGNORE INTO dst (id) VALUES (?) RETURNING id"},
+		{PostgreSQL, SQLite, "INSERT OR IGNORE INTO dst (id) VALUES (?) RETURNING id"},
+		{SQLite, MySQL, "INSERT IGNORE INTO dst (id) VALUES (?)"},
+	} {
+		t.Run(tc.stored.String()+" to "+tc.build.String(), func(t *testing.T) {
+			a := assert.New(t)
+			ib := tc.stored.NewInsertBuilder().InsertIgnoreInto("dst").Cols("id").Values(7).Returning("id")
+			original := ib.String()
+			sql, args := ib.BuildWithFlavor(tc.build)
+			a.Equal(tc.want, sql)
+			a.Equal([]interface{}{7}, args)
+			a.Equal(original, ib.String())
+		})
+	}
+
+	t.Run("select after SetFlavor", func(t *testing.T) {
+		a := assert.New(t)
+		ib := MySQL.NewInsertBuilder().InsertIgnoreInto("dst").Cols("id")
+		sb := ib.Select("id").From("src")
+		sb.Where(sb.GT("id", 7))
+		ib.SQL("RETURNING id")
+		ib.SetFlavor(PostgreSQL)
+
+		sql, args := ib.Build()
+		a.Equal("INSERT INTO dst (id) SELECT id FROM src WHERE id > $1 ON CONFLICT DO NOTHING RETURNING id", sql)
+		a.Equal([]interface{}{7}, args)
+	})
+}
+
 func TestInsertBuilderSQLAfterSelect(t *testing.T) {
 	t.Run("PostgreSQL", func(t *testing.T) {
 		a := assert.New(t)
