@@ -1432,6 +1432,36 @@ func TestStructFieldsImplValuer(t *testing.T) {
 	a.Equal(result, "UPDATE t SET F1 = 'foo', F2 = 200")
 }
 
+type structRowImplValuer struct {
+	ID   int    `db:"id"`
+	Name string `db:"name"`
+}
+
+func (v structRowImplValuer) Value() (driver.Value, error) {
+	return v.Name, nil
+}
+
+func TestStructInsertRowsImplValuer(t *testing.T) {
+	a := assert.New(t)
+	st := NewStruct(new(structRowImplValuer))
+	row := structRowImplValuer{ID: 1, Name: "foo"}
+	ptr := &structRowImplValuer{ID: 2, Name: "bar"}
+
+	for verb, insert := range map[string]func(string, ...interface{}) *InsertBuilder{
+		"INSERT":        st.InsertInto,
+		"INSERT IGNORE": st.InsertIgnoreInto,
+		"REPLACE":       st.ReplaceInto,
+	} {
+		sql, args := insert("t", ptr).Build()
+		a.Equal(sql, verb+" INTO t (id, name) VALUES (?, ?)")
+		a.Equal(args, []interface{}{2, "bar"})
+
+		sql, args = insert("t", row, ptr, &ptr, (*structRowImplValuer)(nil)).Build()
+		a.Equal(sql, verb+" INTO t (id, name) VALUES (?, ?), (?, ?), (?, ?)")
+		a.Equal(args, []interface{}{1, "foo", 2, "bar", 2, "bar"})
+	}
+}
+
 func SomeOtherMapper(string) string {
 	return ""
 }

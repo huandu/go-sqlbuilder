@@ -476,7 +476,7 @@ func (s *Struct) buildColsAndValuesForTag(ib *InsertBuilder, with, without []str
 
 	for _, item := range value {
 		v := reflect.ValueOf(item)
-		v = dereferencedFieldValue(v)
+		v = dereferencedValue(v)
 
 		if v.IsValid() && v.Type() == s.structType {
 			vs = append(vs, v)
