@@ -81,14 +81,14 @@ func (ctb *CreateTableBuilder) IfNotExists() *CreateTableBuilder {
 
 // Define adds definition of a column or index in CREATE TABLE.
 func (ctb *CreateTableBuilder) Define(def ...string) *CreateTableBuilder {
-	ctb.defs = append(ctb.defs, def)
+	ctb.defs = append(ctb.defs, append([]string(nil), def...))
 	ctb.marker = createTableMarkerAfterDefine
 	return ctb
 }
 
 // Option adds a table option in CREATE TABLE.
 func (ctb *CreateTableBuilder) Option(opt ...string) *CreateTableBuilder {
-	ctb.options = append(ctb.options, opt)
+	ctb.options = append(ctb.options, append([]string(nil), opt...))
 	ctb.marker = createTableMarkerAfterOption
 	return ctb
 }
