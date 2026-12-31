@@ -92,6 +92,32 @@ func TestUnionForSQLite(t *testing.T) {
 	a.Equal(sql, "SELECT id, name FROM users WHERE created_at > DATE('now', '-15 days') UNION ALL SELECT id, nick_name FROM user_extras WHERE status IN (1, 2, 3) ORDER BY id LIMIT ? OFFSET ?")
 }
 
+func TestUnionForSQLiteWithMemberClauses(t *testing.T) {
+	a := assert.New(t)
+	sb1 := Select("id").From("a").OrderByDesc("id").Limit(1)
+	sb2 := Select("id").From("b")
+	sb3 := Select("id").From("c").Limit(2)
+
+	// SQLite rejects ORDER BY and LIMIT before UNION, and applies the ones of
+	// the last member to the whole union.
+	ub := UnionAll(sb1, sb2, sb3).OrderByAsc("id")
+	want := "SELECT * FROM (SELECT id FROM a ORDER BY id DESC LIMIT ?) UNION ALL SELECT id FROM b UNION ALL SELECT * FROM (SELECT id FROM c LIMIT ?) ORDER BY id ASC"
+
+	sql, args := ub.BuildWithFlavor(SQLite)
+	a.Equal(sql, want)
+	a.Equal(args, []interface{}{1, 2})
+
+	sql, _ = ub.Clone().BuildWithFlavor(SQLite)
+	a.Equal(sql, want)
+
+	sql, _ = Union(Union(sb2, sb3).Limit(3), sb2).BuildWithFlavor(SQLite)
+	a.Equal(sql, "SELECT * FROM (SELECT id FROM b UNION SELECT * FROM (SELECT id FROM c LIMIT ?) LIMIT ?) UNION SELECT id FROM b")
+
+	// A single member has nothing to be separated from.
+	sql, _ = UnionAll(sb3).BuildWithFlavor(SQLite)
+	a.Equal(sql, "SELECT id FROM c LIMIT ?")
+}
+
 func TestUnionForClickHouse(t *testing.T) {
 	a := assert.New(t)
 	sb1 := Select("id").From("a")
