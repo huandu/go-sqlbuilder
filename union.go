@@ -207,6 +207,19 @@ func (ub *UnionBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{}
 	if len(ub.builderVars) > 0 {
 		needParen := trait.NeedsParen()
 		opt := ub.opt
+		builderVars := ub.builderVars
+
+		// Without parentheses, a member's own ORDER BY or LIMIT would be a
+		// syntax error or would apply to the whole union.
+		if !needParen && len(builderVars) > 1 {
+			builderVars = append([]string(nil), builderVars...)
+
+			for i, b := range ub.builders {
+				if hasTrailingClause(b) {
+					builderVars[i] = "SELECT * FROM (" + builderVars[i] + ")"
+				}
+			}
+		}
 
 		if opt == unionDistinct && trait.UnionDistinct() {
 			opt = unionExplicitDistinct
@@ -218,13 +231,13 @@ func (ub *UnionBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{}
 
 		if needParen {
 			buf.WriteLeadingString("(")
-			buf.WriteString(ub.builderVars[0])
+			buf.WriteString(builderVars[0])
 			buf.WriteRune(')')
 		} else {
-			buf.WriteLeadingString(ub.builderVars[0])
+			buf.WriteLeadingString(builderVars[0])
 		}
 
-		for _, b := range ub.builderVars[1:] {
+		for _, b := range builderVars[1:] {
 			buf.WriteString(opt)
 
 			if needParen {
@@ -266,6 +279,19 @@ func (ub *UnionBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{}
 	}
 
 	return ub.args.CompileWithFlavor(buf.String(), flavor, initialArg...)
+}
+
+// hasTrailingClause reports whether b ends with its own ORDER BY, LIMIT or
+// OFFSET. Clauses written as raw SQL are not detected.
+func hasTrailingClause(b Builder) bool {
+	switch b := b.(type) {
+	case *SelectBuilder:
+		return len(b.orderByCols) > 0 || b.limitVar != "" || b.offsetVar != ""
+	case *UnionBuilder:
+		return len(b.orderByCols) > 0 || b.limitVar != "" || b.offsetVar != ""
+	}
+
+	return false
 }
 
 // SetFlavor sets the flavor of compiled sql.
