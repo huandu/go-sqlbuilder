@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"fmt"
 	"math"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -150,6 +151,20 @@ const (
 	ZeroTimeYearOne
 )
 
+// StringerStyle selects how a bool, number or string whose type implements
+// fmt.Stringer, e.g. time.Month, is rendered by a flavor.
+type StringerStyle int
+
+const (
+	// StringerValue renders the underlying value, as database/sql sends it.
+	StringerValue StringerStyle = iota
+	// StringerText renders the result of the String method, as the ClickHouse
+	// driver sends it.
+	StringerText
+)
+
+var typeOfDuration = reflect.TypeOf(time.Duration(0))
+
 // FlavorConfig describes the deviations of a flavor from standard SQL. Every
 // zero value means standard SQL behavior, so a config that only sets Name is a
 // usable ANSI/ISO flavored flavor. Vendor-specific capabilities are opt-in.
@@ -241,6 +256,10 @@ type FlavorConfig struct {
 	// ZeroTime selects the rendering of the zero time.Time. The default is
 	// ZeroTimeZeroDate.
 	ZeroTime ZeroTimeStyle
+
+	// Stringer selects the rendering of a bool, number or string whose type
+	// implements fmt.Stringer. The default is StringerValue.
+	Stringer StringerStyle
 
 	// BoolAsNumber renders booleans as 1/0 instead of the standard TRUE/FALSE.
 	BoolAsNumber bool
@@ -551,6 +570,34 @@ func (t FlavorTrait) WriteTime(buf []byte, v time.Time) []byte {
 	buf = append(buf, t.config.TimePrefix...)
 	buf = append(buf, v.Format(t.config.TimeFormat)...)
 	return append(buf, t.config.TimeSuffix...)
+}
+
+// stringerAsText reports whether a fmt.Stringer of type typ is written as the
+// result of its String method.
+func (t FlavorTrait) stringerAsText(typ reflect.Type) bool {
+	if t.config.Stringer == StringerText {
+		return true
+	}
+
+	if typ.Kind() == reflect.Ptr {
+		typ = typ.Elem()
+	}
+
+	// Drivers don't agree on time.Duration. PostgreSQL can read its text as an
+	// interval.
+	if typ == typeOfDuration {
+		return true
+	}
+
+	switch typ.Kind() {
+	case reflect.Bool, reflect.String,
+		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
+		reflect.Float32, reflect.Float64:
+		return false
+	}
+
+	return true
 }
 
 // WriteBool appends the SQL literal for v.
@@ -993,6 +1040,7 @@ var flavorConfigs = []*FlavorConfig{
 		String:                 ClickHouseString,
 		Float:                  ClickHouseFloat,
 		FloatWholeNeedsDecimal: true,
+		Stringer:               StringerText,
 	},
 	Presto: {
 		Name:         "Presto",
