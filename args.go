@@ -107,7 +107,29 @@ func (args *Args) Replace(placeholder string, arg interface{}) {
 
 	if i, err := strconv.Atoi(placeholder[1:]); err == nil {
 		i -= args.indexBase
+		if i < 0 || i >= args.argValues.Len() {
+			return
+		}
+
+		prev, _ := args.argValues.Load(i).(sql.NamedArg)
 		args.argValues.Set(i, arg)
+		if next, _ := arg.(sql.NamedArg); prev.Name != next.Name {
+			args.rebuildSQLNamedArgs()
+		}
+	}
+}
+
+// Replacing the first occurrence of a name can expose a later duplicate.
+func (args *Args) rebuildSQLNamedArgs() {
+	args.sqlNamedArgs = make(map[string]int)
+	for i, value := range args.argValues.Values {
+		arg, ok := value.(sql.NamedArg)
+		if !ok || arg.Name == "" {
+			continue
+		}
+		if _, exists := args.sqlNamedArgs[arg.Name]; !exists {
+			args.sqlNamedArgs[arg.Name] = i + args.indexBase
+		}
 	}
 }
 
