@@ -311,3 +311,45 @@ func TestArgsEmptySQLNamedArg(t *testing.T) {
 		a.Equal(values, []interface{}{first, second, 30, owner})
 	})
 }
+
+func TestArgsReplaceSQLNamedArg(t *testing.T) {
+	a := assert.New(t)
+	args := new(Args)
+	p := args.Add(sql.Named("old", 10))
+	args.Replace(p, 20)
+
+	query, values := args.CompileWithFlavor("SELECT "+p, SQLite)
+	a.Equal(query, "SELECT ?")
+	a.Equal(values, []interface{}{20})
+
+	// The old name should be available for a new binding.
+	q := args.Add(sql.Named("old", 30))
+	query, values = args.CompileWithFlavor(p+", "+q, SQLite)
+	a.Equal(query, "?, @old")
+	a.Equal(values, []interface{}{20, sql.Named("old", 30)})
+}
+
+func TestArgsReplacePreservesOtherSQLNamedArgs(t *testing.T) {
+	a := assert.New(t)
+	args := NewCond().Args
+	first := args.Add(sql.Named("x", 1))
+	args.Add(sql.Named("x", 2))
+	args.Replace(first, sql.Named("y", 3))
+
+	// Both names still have a slot, even when used directly in the SQL.
+	query, values := args.Compile("SELECT @y, @x")
+	a.Equal(query, "SELECT @y, @x")
+	a.Equal(values, []interface{}{sql.Named("y", 3), sql.Named("x", 1)})
+}
+
+func TestArgsReplaceWithSQLNamedArg(t *testing.T) {
+	a := assert.New(t)
+	args := new(Args)
+	args.Replace("$0", sql.Named("missing", 1))
+	p := args.Add(10)
+	args.Replace(p, sql.Named("n", 20))
+	args.Replace(p, sql.Named("n", 30))
+
+	_, values := args.Compile("SELECT @n")
+	a.Equal(values, []interface{}{sql.Named("n", 30)})
+}
