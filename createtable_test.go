@@ -121,3 +121,17 @@ func TestCreateTableClone(t *testing.T) {
 	a.Equal("CREATE TABLE IF NOT EXISTS demo.user (id BIGINT(20) NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT \"user id\", name VARCHAR(255) NOT NULL COMMENT \"user name\") DEFAULT CHARACTER SET utf8mb4", sql2)
 	a.Equal(0, len(args2))
 }
+
+func TestCreateTableCopiesDefineAndOptionSlices(t *testing.T) {
+	a := assert.New(t)
+	ctb := CreateTable("demo.user")
+
+	// Reuse one buffer for every definition and option.
+	buf := make([]string, 0, 4)
+	ctb.Define(append(buf[:0], "id", "BIGINT")...)
+	ctb.Define(append(buf[:0], "name", "VARCHAR(255)")...)
+	ctb.Option(append(buf[:0], "ENGINE", "InnoDB")...)
+	ctb.Option(append(buf[:0], "DEFAULT CHARACTER SET", "utf8mb4")...)
+
+	a.Equal("CREATE TABLE demo.user (id BIGINT, name VARCHAR(255)) ENGINE InnoDB, DEFAULT CHARACTER SET utf8mb4", ctb.String())
+}
