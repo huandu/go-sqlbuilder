@@ -10,6 +10,8 @@ import (
 	"github.com/huandu/go-clone"
 )
 
+const insertIgnore = "INSERT IGNORE"
+
 const (
 	insertMarkerInit injectionMarker = iota
 	insertMarkerAfterInsertInto
@@ -156,8 +158,9 @@ func (ib *InsertBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{
 	ib.injection.WriteTo(buf, insertMarkerInit)
 
 	trait := flavor.Trait()
+	verb, suffix := trait.insertSyntax(ib.verb)
 	if len(ib.values) > 1 && trait.MultiRowInsertAll() {
-		buf.WriteLeadingString(ib.verb)
+		buf.WriteLeadingString(verb)
 		buf.WriteString(" ALL")
 
 		for _, v := range ib.values {
@@ -182,13 +185,13 @@ func (ib *InsertBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{
 
 		buf.WriteString(" SELECT 1 from DUAL")
 
-		ib.injection.WriteTo(buf, insertMarkerAfterValues)
+		ib.writeAfterValues(buf, suffix)
 
 		return ib.args.CompileWithFlavor(buf.String(), flavor, initialArg...)
 	}
 
 	if len(ib.table) > 0 {
-		buf.WriteLeadingString(ib.verb)
+		buf.WriteLeadingString(verb)
 		buf.WriteString(" INTO ")
 		buf.WriteString(ib.table)
 	}
@@ -226,7 +229,7 @@ func (ib *InsertBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{
 		buf.WriteStrings(values, ", ")
 	}
 
-	ib.injection.WriteTo(buf, insertMarkerAfterValues)
+	ib.writeAfterValues(buf, suffix)
 
 	if returning == ReturningClause {
 		writeReturning(buf, returning, ib.returning, "")
@@ -234,6 +237,13 @@ func (ib *InsertBuilder) BuildWithFlavor(flavor Flavor, initialArg ...interface{
 	}
 
 	return ib.args.CompileWithFlavor(buf.String(), flavor, initialArg...)
+}
+
+func (ib *InsertBuilder) writeAfterValues(buf *stringBuilder, suffix string) {
+	if suffix != "" {
+		buf.WriteLeadingString(suffix)
+	}
+	ib.injection.WriteTo(buf, insertMarkerAfterValues)
 }
 
 // SetFlavor sets the flavor of compiled sql.

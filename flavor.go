@@ -188,13 +188,9 @@ func (f Flavor) QuoteChecked(name string) (string, error) {
 	return f.Trait().QuoteChecked(name)
 }
 
-// PrepareInsertIgnore prepares the insert builder to build insert ignore SQL statement based on the sql flavor
+// PrepareInsertIgnore prepares an INSERT that ignores conflicts.
+// The flavor used to build the statement determines its syntax.
 func (f Flavor) PrepareInsertIgnore(table string, ib *InsertBuilder) {
-	// The builder's flavor decides the syntax, matching the historical behavior
-	// of this method. In normal use it is the same value as the receiver.
-	ib.args.Flavor.Trait().writeInsertIgnore(ib)
-
-	// Set the table and reset the marker right after insert into
-	ib.table = Escape(table)
-	ib.marker = insertMarkerAfterInsertInto
+	ib.verb = insertIgnore
+	ib.InsertInto(table)
 }

@@ -348,15 +348,11 @@ func (t FlavorTrait) writePlaceholder(ctx *argsCompileContext, index int) {
 	}
 }
 
-func (t FlavorTrait) writeInsertIgnore(ib *InsertBuilder) {
-	ib.verb = t.config.InsertIgnoreVerb
-
-	if t.config.InsertIgnoreSuffix != "" {
-		// Append the suffix after values, e.g. PostgreSQL's
-		// "ON CONFLICT DO NOTHING".
-		ib.marker = insertMarkerAfterValues
-		ib.SQL(t.config.InsertIgnoreSuffix)
+func (t FlavorTrait) insertSyntax(verb string) (string, string) {
+	if verb == insertIgnore {
+		return t.config.InsertIgnoreVerb, t.config.InsertIgnoreSuffix
 	}
+	return verb, ""
 }
 
 func (t FlavorTrait) writePagination(buf *stringBuilder, limit, offset string, hasOrderBy bool, valueOf func(string) interface{}) {
