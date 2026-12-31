@@ -491,3 +491,29 @@ func TestBuildersCopyTableJoinAndReturningSlices(t *testing.T) {
 		a.Equal(sql, before[i])
 	}
 }
+
+func TestSQLAfterAddWhereClause(t *testing.T) {
+	a := assert.New(t)
+	cond := NewCond()
+	active := NewWhereClause().AddWhereExpr(cond.Args, cond.Equal("status", 1))
+
+	sb := Select("id").From("user").AddWhereClause(active).SQL("/* after where */").OrderBy("id")
+	sql, args := sb.Build()
+	a.Equal(sql, "SELECT id FROM user WHERE status = ? /* after where */ ORDER BY id")
+	a.Equal(args, []interface{}{1})
+
+	ub := Update("user").Set("level = 1").AddWhereClause(active).SQL("/* after where */").Limit(10)
+	sql, args = ub.Build()
+	a.Equal(sql, "UPDATE user SET level = 1 WHERE status = ? /* after where */ LIMIT ?")
+	a.Equal(args, []interface{}{1, 10})
+
+	db := DeleteFrom("user").AddWhereClause(active).SQL("/* after where */").Limit(10)
+	sql, args = db.Build()
+	a.Equal(sql, "DELETE FROM user WHERE status = ? /* after where */ LIMIT ?")
+	a.Equal(args, []interface{}{1, 10})
+
+	// Like Where, adding nothing leaves the position unchanged.
+	sb = Select("id").From("user").AddWhereClause(nil).AddWhereClause(NewWhereClause()).SQL("/* after from */")
+	sb.Where("status = 1")
+	a.Equal(sb.String(), "SELECT id FROM user /* after from */ WHERE status = 1")
+}

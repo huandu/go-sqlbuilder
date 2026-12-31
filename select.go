@@ -232,6 +232,11 @@ func (sb *SelectBuilder) AddWhereClause(whereClause *WhereClause) *SelectBuilder
 	}
 
 	sb.WhereClause.AddWhereClause(whereClause)
+
+	if whereClause != nil && len(whereClause.clauses) > 0 {
+		sb.marker = selectMarkerAfterWhere
+	}
+
 	return sb
 }
 

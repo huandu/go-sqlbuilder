@@ -164,6 +164,11 @@ func (db *DeleteBuilder) AddWhereClause(whereClause *WhereClause) *DeleteBuilder
 	}
 
 	db.WhereClause.AddWhereClause(whereClause)
+
+	if whereClause != nil && len(whereClause.clauses) > 0 {
+		db.marker = deleteMarkerAfterWhere
+	}
+
 	return db
 }
 
