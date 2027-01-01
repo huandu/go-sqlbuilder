@@ -294,6 +294,28 @@ func TestFilterEmptyListsDoesNotMutateCallerSlice(t *testing.T) {
 	a.Equal(args, []interface{}{1, 2, 3})
 }
 
+func TestCondCopiesValues(t *testing.T) {
+	c := NewCond()
+	values := []interface{}{1, 2, List([]int{})}
+	ids := values[:2]
+	exprs := map[string]string{
+		"In":                      c.In("id", ids...),
+		"NotIn":                   c.NotIn("id", ids...),
+		"Any":                     c.Any("id", ">", ids...),
+		"All":                     c.All("id", ">", ids...),
+		"Some":                    c.Some("id", ">", ids...),
+		"InWithTrailingEmptyList": c.In("id", values...),
+	}
+
+	values[0] = 3
+	for name, expr := range exprs {
+		t.Run(name, func(t *testing.T) {
+			_, args := c.Args.Compile(expr)
+			assert.New(t).Equal(args, []interface{}{1, 2})
+		})
+	}
+}
+
 func newCond() *Cond {
 	args := &Args{}
 	return &Cond{

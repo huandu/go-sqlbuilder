@@ -129,6 +129,17 @@ func TestTuple(t *testing.T) {
 	}
 }
 
+func TestTupleCopiesValues(t *testing.T) {
+	row := []interface{}{1, "one"}
+	first := Tuple(row...)
+	row[0], row[1] = 2, "two"
+
+	sql, args := Build("VALUES $?, $?", first, Tuple(row...)).Build()
+	a := assert.New(t)
+	a.Equal(sql, "VALUES (?, ?), (?, ?)")
+	a.Equal(args, []interface{}{1, "one", 2, "two"})
+}
+
 func ExampleTuple() {
 	sb := Select("id", "name").From("user")
 	sb.Where(

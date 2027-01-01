@@ -113,7 +113,7 @@ func List(arg interface{}) interface{} {
 // Tuple wraps values into a tuple and can be used as a single value.
 func Tuple(values ...interface{}) interface{} {
 	return listArgs{
-		args:    values,
+		args:    append([]interface{}(nil), values...),
 		isTuple: true,
 	}
 }

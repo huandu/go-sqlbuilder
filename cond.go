@@ -647,17 +647,18 @@ type condBuilder struct {
 	Builder func(ctx *argsCompileContext)
 }
 
-// filterEmptyLists removes every List without any value, e.g. List([]int{}), from values.
-// Such a list is compiled to nothing and makes an invalid expression like "IN ()" or "IN (?, )".
+// filterEmptyLists copies the values for deferred compilation, skipping empty Lists
+// that would produce invalid expressions like "IN ()" or "IN (?, )".
 func filterEmptyLists(values []interface{}) []interface{} {
-	for i, v := range values {
+	filtered := make([]interface{}, 0, len(values))
+	for _, v := range values {
 		if list, ok := v.(listArgs); ok && !list.isTuple && len(list.args) == 0 {
-			// Cap the slice so that append never writes to the original values.
-			return append(values[:i:i], filterEmptyLists(values[i+1:])...)
+			continue
 		}
+		filtered = append(filtered, v)
 	}
 
-	return values
+	return filtered
 }
 
 func estimateStringsBytes(strs []string) (n int) {
